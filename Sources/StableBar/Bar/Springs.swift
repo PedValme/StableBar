@@ -14,7 +14,7 @@ func smoothstep(_ x: Double) -> Double {
 
 /// What a spring is for. Each role scales the feel's response and damping.
 enum SpringRole: Hashable {
-    case snap, press, morph, lead, trail, draw, roll, quick, shake, twang, follow
+    case snap, press, morph, lead, trail, draw, roll, quick, close, shake, twang, follow
 
     /// `response` multiplies the feel's response, `damping` adds to its damping, `fixedDamping` replaces it.
     fileprivate var scale: (response: Double, damping: Double, fixedDamping: Double?) {
@@ -27,6 +27,7 @@ enum SpringRole: Hashable {
         case .draw: (0.9, 0.18, nil)
         case .roll: (0.55, 0, 0.86)
         case .quick: (0.3, 0, 1)
+        case .close: (0.65, 0, 1)
         case .shake: (0.45, 0, 0.2)
         case .twang: (0.28, 0, 0.09)
         case .follow: (1, 0, 1)
@@ -270,6 +271,22 @@ final class Spring {
 
     var isMoving: Bool { clock.isActive(self) }
 
+    /// The lowest and highest values this spring will pass through from here until it settles.
+    var reach: (low: Double, high: Double) {
+        var x = value, v = velocity, low = min(x, target), high = max(x, target)
+        guard isMoving else { return (low, high) }
+        let p = clock.feel.constants(for: role), h = 1.0 / 600
+        for _ in 0..<6000 {
+            v += (-p.stiffness * (x - target) - p.damping * v) * h
+            x += v * h
+            guard x.isFinite, v.isFinite else { break }
+            low = min(low, x)
+            high = max(high, x)
+            if abs(x - target) < epsilon && abs(v) < epsilon * 10 { break }
+        }
+        return (low, high)
+    }
+
     /// A target or speed that isn't finite is ignored.
     func to(_ target: Double, velocity: Double? = nil) {
         guard target.isFinite else { return }
@@ -373,21 +390,7 @@ final class EdgeFrame {
     /// Everywhere the frame goes from where it is until it settles, unless it's sent elsewhere: each edge is stepped
     /// ahead from its speed as the clock steps it.
     var reach: CGRect {
-        let feel = clock.feel
-        let spans = edges.map { edge in
-            var x = edge.value, v = edge.velocity, low = min(x, edge.target), high = max(x, edge.target)
-            guard edge.isMoving else { return (low: low, high: high) }
-            let p = feel.constants(for: edge.role), h = 1.0 / 600
-            for _ in 0..<6000 {
-                v += (-p.stiffness * (x - edge.target) - p.damping * v) * h
-                x += v * h
-                guard x.isFinite, v.isFinite else { break }
-                low = min(low, x)
-                high = max(high, x)
-                if abs(x - edge.target) < edge.epsilon && abs(v) < edge.epsilon * 10 { break }
-            }
-            return (low: low, high: high)
-        }
+        let spans = edges.map(\.reach)
         return CGRect(x: spans[0].low, y: spans[1].low, width: max(0, spans[2].high - spans[0].low),
                       height: max(0, spans[3].high - spans[1].low))
     }
