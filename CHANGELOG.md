@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.23.0](https://github.com/stablebox/StableBar/compare/v0.22.0...v0.23.0) (2026-12-18)
+
+### Features
+
+* auto-hide StableBar on selected displays ([#1066](https://github.com/stablebox/StableBar/issues/1066)) by [@axl-devhub](https://github.com/axl-devhub) ([49bd602](https://github.com/stablebox/StableBar/commit/49bd602c1fa1e12479c6357ffee13a4f341d03b5))
+* draw widget groups with Liquid Glass ([#1069](https://github.com/stablebox/StableBar/issues/1069)) by @YutaoMa ([a9e1d6f](https://github.com/stablebox/StableBar/commit/a9e1d6fbdf060681b4f2f6c942b854c1aced87b3))
+* fit the command palette to its results, group them, pin answers and flip switches ([#1063](https://github.com/stablebox/StableBar/issues/1063)) by @M4n0x ([d4bec78](https://github.com/stablebox/StableBar/commit/d4bec787aa5b0cdad1afb3b0b20e7d00074a4e77))
+* follow coding agents' sessions on the bar and answer their requests from it ([#1080](https://github.com/stablebox/StableBar/issues/1080)) by @Seb-GRAF ([80f8eef](https://github.com/stablebox/StableBar/commit/80f8eef6974f4fee9e06481ad46ceca9b605ef49))
+* make the command palette instant and add commands, actions, files, snippets and notes ([#1084](https://github.com/stablebox/StableBar/issues/1084)) by @Seb-GRAF ([b27c8fb](https://github.com/stablebox/StableBar/commit/b27c8fba23de01a4381af4e411d0063f9133ea85))
+* show week numbers in the clock's calendar popup ([#1086](https://github.com/stablebox/StableBar/issues/1086)) by @M4n0x ([ff68b1b](https://github.com/stablebox/StableBar/commit/ff68b1bcc45523bdef94488697644eb12563efb6)), closes [#1082](https://github.com/stablebox/StableBar/issues/1082)
+* turn on empty workspaces from the workspace widget's settings ([#1091](https://github.com/stablebox/StableBar/issues/1091)) by @M4n0x ([521b7ae](https://github.com/stablebox/StableBar/commit/521b7ae5c302445b5d43709853251842dafdb512)), closes [#1090](https://github.com/stablebox/StableBar/issues/1090)
+
+### Bug Fixes
+
+* close Control Center on a second click on its widget ([#999](https://github.com/stablebox/StableBar/issues/999)) by @MaHofseth ([6c44ade](https://github.com/stablebox/StableBar/commit/6c44ade8f1d285bf5c936049d784337141193f85))
+* collapse popup details smoothly on springs in lockstep with the popup ([#1075](https://github.com/stablebox/StableBar/issues/1075)) by @M4n0x ([54d6edd](https://github.com/stablebox/StableBar/commit/54d6edd01f5e3827e787d41164cb8c1317663db0)), closes [#1074](https://github.com/stablebox/StableBar/issues/1074)
+* keep docked apps accurate on AeroSpace ([#1078](https://github.com/stablebox/StableBar/issues/1078)) by @M4n0x ([a1739d8](https://github.com/stablebox/StableBar/commit/a1739d8e360d00993ace686b3663a4b6f589eb63)), closes [#1077](https://github.com/stablebox/StableBar/issues/1077)
+* keep the bar off slide shows and other apps that take a display without a Space ([#1076](https://github.com/stablebox/StableBar/issues/1076)) by @M4n0x ([ba18fc5](https://github.com/stablebox/StableBar/commit/ba18fc5768fa50ceebea5650e9b30a70ca39a9fe)), closes [#1072](https://github.com/stablebox/StableBar/issues/1072)
+* let StableBar --quit finish while Autopilot or a save makes it wait ([#1096](https://github.com/stablebox/StableBar/issues/1096)) by @M4n0x ([af13b9c](https://github.com/stablebox/StableBar/commit/af13b9cc31c389c0665ac3ebbf29ab9339089677))
+* show menu bar items whose app rejects Accessibility on macOS 27 ([#1071](https://github.com/stablebox/StableBar/issues/1071)) by @M4n0x ([c76ebdf](https://github.com/stablebox/StableBar/commit/c76ebdf8372b17bba896b9d33fdd6f1410a8df24))
+
 ## [0.22.0](https://github.com/stablebox/StableBar/compare/v0.21.0...v0.22.0) (2026-12-11)
 
 ### Features
