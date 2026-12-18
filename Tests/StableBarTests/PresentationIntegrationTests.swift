@@ -120,7 +120,10 @@ private var presentationRepository: URL {
     await bar.settle()
     store.barPanel = { _ in bar.panel }
     let anchor = try #require(bar.anchors("agenda-command").first)
+    bar.panel.hover = BarHover(panel: bar.panel, target: .init(screen: bar.panel.screen!.frame, bar: bar.panel.frame, bottom: false))
+    #expect(bar.panel.ignoresMouseEvents)
     _ = try store.handle(RuntimeRequest(action: .popup, id: "agenda-command"))
+    #expect(!bar.panel.ignoresMouseEvents)
     #expect(store.barPresentation.presentations["agenda-command"]?.popupAnchor == ObjectIdentifier(anchor))
     _ = try store.handle(RuntimeRequest(action: .popup, id: "agenda-command"))
     #expect(!popup.isOpen)

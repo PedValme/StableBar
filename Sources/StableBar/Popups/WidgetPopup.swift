@@ -121,7 +121,14 @@ final class WidgetPopup {
     private(set) var shadowWindow: NSPanel?
     private var widgetID: String?
     private weak var store: BarStore?
-    private weak var anchor: NSView?
+    private weak var anchor: NSView? {
+        didSet {
+            bar?.hover?.hold(.popup, false)
+            bar = anchor?.window as? BarPanel
+            bar?.hover?.hold(.popup, true)
+        }
+    }
+    private(set) weak var bar: BarPanel?
     private weak var parentPopup: PopupPanel?
     private var localMonitor: Any?
     private var globalMonitor: Any?

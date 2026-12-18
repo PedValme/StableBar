@@ -370,8 +370,10 @@ struct AppearanceView: View {
                 bar.number("Offset from bottom", "offset", default: 0, in: 0...200,
                            hint: "Counts from the bottom edge of the display, under the Dock if it shows there.")
             }
-            bar.toggle("Show on full-screen apps", "showOnFullScreen", default: false,
-                       hint: "Keeps the bar over apps in full screen, on their Spaces or over a slide show, at the app’s edge. Off, the bar stays on the desktop.")
+            if screen != nil || editor.editingProfile != nil {
+                if screen == nil { bar.autoHideStableBar() }
+                bar.showOnFullScreen()
+            }
         }
         lookGroup("Background", paths: [style.path]) {
             LightDarkHeader()

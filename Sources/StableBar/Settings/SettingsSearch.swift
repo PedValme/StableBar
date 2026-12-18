@@ -1,7 +1,7 @@
 import Foundation
 
 enum SettingsSearchResult: String, CaseIterable, Identifiable {
-    case login, menuBar, windows, hover, commandPalette, contextualHUD, dropZone, autopilot, agents, sound, workspaces, access, configuration, commandLine, updates, help, feedback, uninstall
+    case login, barVisibility, menuBar, windows, hover, commandPalette, contextualHUD, dropZone, autopilot, agents, sound, workspaces, access, configuration, commandLine, updates, help, feedback, uninstall
     case barSize, barLook, barPlacement, screenSetups, everyWidget, everyGroup, widgetContent, widgetStyle, widgetBehavior, addWidget
     case theme, colors, glass, popups, animation, roles, workspaceStyle, modeAliases
     case profiles, library, store, packageSources, status
@@ -14,6 +14,8 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
     private var details: (String, CustomizationSection, String, String) {
         switch self {
         case .login: ("Open at login", .general, "General", "startup launch")
+        case .barVisibility: ("Auto-hide StableBar and show on full-screen apps", .general, "General › Bar visibility",
+                              "autohide auto hide reveal hover push top edge display monitor fullscreen full screen spaces")
         case .menuBar: ("Native menu bar auto-hide and reveal delay", .general, "General › Native menu bar", "macOS automatically hide show hover throttle wait seconds milliseconds accessibility always invisible")
         case .windows: ("Keep windows clear of the bar", .general, "General", "windows notifications overlap clearance accessibility")
         case .hover: ("Hover delay and controls", .general, "General › Hover", "tooltip wait milliseconds popup inline slider volume")
@@ -38,8 +40,8 @@ enum SettingsSearchResult: String, CaseIterable, Identifiable {
         case .uninstall: ("Uninstall StableBar", .general, "General › Uninstall", "remove delete trash app menu bar auto-hide restore login keychain homebrew")
         case .barSize: ("Bar height, side inset and margin", .appearance, "Appearance › Bar", "tall size px pt radius rounded corners inset spacing margin floating sides top bottom")
         case .barLook: ("Bar background and border", .appearance, "Appearance › Bar", "look color fill gradient edges line corners")
-        case .barPlacement: ("Bar position, below the menu bar, offset and full-screen apps", .appearance, "Appearance › Bar",
-                            "placement position top bottom edge display fullscreen full screen spaces")
+        case .barPlacement: ("Bar position", .appearance, "Appearance › Bar",
+                            "placement position top bottom edge display below the menu bar offset")
         case .screenSetups: ("Own bar for these screens", .widgets, "Widgets › Screens", "screen setup monitor laptop vertical shared external")
         case .everyWidget: ("Look of every widget", .appearance, "Appearance › Widgets", "defaults font size color padding corners shadow px pt")
         case .everyGroup: ("Look of every group", .appearance, "Appearance › Groups", "groups defaults background border corners padding spacing px pt")

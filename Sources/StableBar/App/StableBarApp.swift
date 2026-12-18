@@ -191,6 +191,9 @@ extension NSWindow.CollectionBehavior {
 @MainActor
 class BarPanel: NSPanel, Observable {
     var barGeometry: BarGeometry?
+    var hover: BarHover? {
+        willSet { hover?.stop() }
+    }
     var isEditingBar = false {
         didSet {
             guard oldValue, !isEditingBar, isKeyWindow else { return }
@@ -232,12 +235,14 @@ class BarPanel: NSPanel, Observable {
 
     func focusWidgets() {
         focusesWidgets = true
+        hover?.hold(.keyboard, true)
         makeKeyAndOrderFront(nil)
     }
 
     override func resignKey() {
         super.resignKey()
         focusesWidgets = false
+        hover?.hold(.keyboard, false)
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -282,6 +287,7 @@ class BarPanel: NSPanel, Observable {
             panel.isReleasedWhenClosed = false
             panel.animationBehavior = .none
             panel.ignoresMouseEvents = true
+            if hover != nil { panel.alphaValue = alphaValue }
             panel.setAccessibilityElement(false)
             panel.level = level
             panel.collectionBehavior = collectionBehavior
@@ -306,6 +312,7 @@ class BarPanel: NSPanel, Observable {
     }
 
     override func close() {
+        hover = nil
         setDecorations(nil)
         super.close()
     }
@@ -325,6 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var control: RuntimeControl?
     private var systemContext: SystemContext?
     private var panels: [CGDirectDisplayID: BarPanel] = [:]
+    private var watchedDisplay: Int?
     private var hidesBar = false {
         didSet { updatePanels() }
     }
@@ -363,6 +371,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         statusItem.menu = menu
         if let window = statusItem.button?.window { MenuBarAppearance.shared.watch(window) }
+        store.menuBarDelay.onAccessChange = { [weak self] in
+            Task { @MainActor in self?.updatePanels() }
+        }
         store.onConfigurationChange = { [weak self] in
             guard let self else { return }
             updatePanels()
@@ -528,12 +539,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                       display: display, desktopTop: desktopTop)
     }
 
+    private func activeHoverDisplay() -> Int {
+        if let watchedDisplay { return watchedDisplay }
+        let id = withObservationTracking {
+            store.workspaceStore.layout.focusedMonitor ?? store.appWatcher.activeDisplayID
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.watchedDisplay = nil
+                self?.updatePanels()
+            }
+        }
+        watchedDisplay = id
+        return id
+    }
+
     private func updatePanels() {
         if !store.barEditing.isActive { editingControls.close() }
         guard let config = store.configuration else { return }
         store.popup.close { $0.hasEarlierSpaceBehavior(in: config) }
         let hidden = hidesBar || config.bar.hidden
         let screens = NSScreen.screens
+        let menuBars = screens.map {
+            CGRect(x: $0.frame.minX, y: screens[0].frame.maxY - $0.frame.maxY, width: $0.frame.width,
+                   height: max(NSStatusBar.system.thickness, $0.safeAreaInsets.top))
+        }
+        var pushBars: [Int: BarHover] = [:]
         var clearanceDisplays: [WindowClearanceDisplay] = []
         var visibleFrames: [CGDirectDisplayID: CGRect] = [:]
         let ids = screens.map { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as! NSNumber).uint32Value }
@@ -551,6 +581,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var gone: [BarPanel] = []
         for (id, panel) in panels where hidden || !ids.contains(id) || aside.contains(id) {
             panels.removeValue(forKey: id)
+            panel.hover = nil
             if hidden || !ids.contains(id) { panel.close() } else { panel.orderOut(nil); asideBars[id] = panel }
             gone.append(panel)
         }
@@ -561,8 +592,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var replaced: [(old: BarPanel, new: BarPanel)] = []
         for (index, screen) in screens.enumerated() where !hidden && !aside.contains(ids[index]) {
             let id = ids[index]
-            let behavior = NSWindow.CollectionBehavior.bar(
-                showOnFullScreen: config.onScreen(ScreenKind(BarDisplay(screen: screen))).bar.showOnFullScreen)
+            let display = BarDisplay(screen: screen)
+            let bar = config.bar(on: ScreenKind(display))
+            let behavior = NSWindow.CollectionBehavior.bar(showOnFullScreen: bar.showOnFullScreen)
             // A window joins or leaves the full-screen Space on screen only when it's created, so a new behavior needs a new panel.
             var retired: BarPanel?
             // Whether the retired panel had the keyboard, and whether it was moving between widgets.
@@ -589,21 +621,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.autorecalculatesKeyViewLoop = true
                 panel.level = .floating
                 panel.collectionBehavior = behavior
-                panel.contentView = NSHostingView(rootView: BarView(store: store, display: BarDisplay(screen: screen), nativeDecorations: true))
+                panel.contentView = NSHostingView(rootView: BarView(store: store, display: display, nativeDecorations: true))
                 panels[id] = panel
                 if let retired { replaced.append((retired, panel)) }
             }
             let host = panel.contentView as! NSHostingView<BarView>
             host.sizingOptions = []
-            host.rootView = BarView(store: store, display: BarDisplay(screen: screen), nativeDecorations: true)
-            let geometry = config.onScreen(ScreenKind(BarDisplay(screen: screen))).barGeometry(for: BarDisplay(screen: screen))
+            host.rootView = BarView(store: store, display: display, nativeDecorations: true)
+            let geometry = config.barGeometry(for: display)
             let wasEditing = panel.isEditingBar
             panel.isEditingBar = store.barEditing.isActive
             if panel.isEditingBar { panel.setDecorations(nil) }
             panel.barGeometry = geometry
-            let height = geometry.inputHeight
-            let bar = config.onScreen(ScreenKind(BarDisplay(screen: screen))).bar
-            let frame = bar.frame(height: height, on: screen.frame, menuBar: screen.menuBarHeight)
+            let autoHide = bar.revealOnHover.includes(display, uuid: screen.displayUUID, activeID: activeHoverDisplay())
+            let frame: CGRect
+            if autoHide && !panel.isEditingBar {
+                let menuBar = menuBars[index]
+                frame = bar.hoverFrame(height: geometry.inputHeight, on: screen.frame, menuBar: screen.menuBarHeight,
+                                       nativeHeight: menuBar.height, canPush: store.menuBarDelay.isActive)
+                let target = BarHoverStateMachine.Target(screen: screen.frame, bar: frame, bottom: bar.position == .bottom)
+                if panel.hover == nil {
+                    panel.hover = BarHover(panel: panel, target: target)
+                    if panel.focusesWidgets { panel.hover?.hold(.keyboard, true) }
+                    if store.popup.bar === panel { panel.hover?.hold(.popup, true) }
+                    if themeTrial.bar === panel { panel.hover?.hold(.themeTrial, true) }
+                }
+                panel.hover?.update(target)
+                if bar.position == .top && !bar.hideMenuBar { pushBars[index] = panel.hover }
+            } else {
+                panel.hover = nil
+                frame = bar.frame(height: geometry.inputHeight, on: screen.frame, menuBar: screen.menuBarHeight)
+            }
             if wasEditing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = bar.animation.duration
@@ -613,7 +661,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             } else {
                 panel.setFrame(frame, display: true)
             }
-            let fadesIn = returning.contains(id)
+            let fadesIn = returning.contains(id) && panel.hover == nil
             if fadesIn { panel.alphaValue = 0 }
             panel.orderFrontRegardless()
             if fadesIn {
@@ -629,20 +677,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.selectNextKeyView(nil)
             }
             visibleFrames[id] = screen.visibleFrame
-            if let clearance = clearanceDisplay(frame: screen.frame, visibleFrame: screen.visibleFrame,
-                                                      display: BarDisplay(screen: screen), desktopTop: screens[0].frame.maxY) {
+            if var clearance = clearanceDisplay(frame: screen.frame, visibleFrame: screen.visibleFrame,
+                                                display: display, desktopTop: screens[0].frame.maxY) {
+                clearance.autoHides = autoHide
                 clearanceDisplays.append(clearance)
             }
         }
         menuBarStrip.update(panels: panels)
         editingControls.update(store: store, bars: panels, visibleFrames: visibleFrames)
-        store.windowClearance.update(windows: !hidden && store.configurationStore.clearanceConfiguration?.bar.keepWindowsClear == true,
-                                     notifications: !hidden && store.configurationStore.clearanceConfiguration?.bar.keepNotificationsClear == true,
+        let reservesSpace = clearanceDisplays.contains { !$0.autoHides }
+        store.windowClearance.update(windows: reservesSpace && store.configurationStore.clearanceConfiguration?.bar.keepWindowsClear == true,
+                                     notifications: reservesSpace && store.configurationStore.clearanceConfiguration?.bar.keepNotificationsClear == true,
                                      displays: clearanceDisplays)
-        store.menuBarDelay.update(milliseconds: config.bar.menuBarRevealDelay, menuBars: screens.map {
-            CGRect(x: $0.frame.minX, y: screens[0].frame.maxY - $0.frame.maxY, width: $0.frame.width,
-                   height: max(NSStatusBar.system.thickness, $0.safeAreaInsets.top))
-        })
+        store.menuBarDelay.update(milliseconds: config.bar.menuBarRevealDelay, menuBars: menuBars, pushBars: pushBars)
         store.appMenu.hidesMenuBar = config.bar.hideMenuBar
         if store.barEditing.isActive {
             if editingKeyboard.start(store: store) {

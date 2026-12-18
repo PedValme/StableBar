@@ -2445,6 +2445,20 @@
           "$ref": "#/definitions/boolean",
           "description": "Hides the bar on every display, for example from a profile while an app is in front. StableBar --hide also hides it; the bar shows only when neither does. Disabled by default."
         },
+        "revealOnHover": {
+          "description": "Displays where StableBar hides until the pointer reaches its screen edge. With Accessibility access, keep pushing up to reveal the hidden macOS menu bar instead of waiting for menuBarRevealDelay. An empty array disables hover reveal.",
+          "anyOf": [
+            { "$ref": "#/definitions/display" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["displays"],
+              "properties": {
+                "displays": { "type": "array", "items": { "type": "string", "format": "uuid" } }
+              }
+            }
+          ]
+        },
         "showOnFullScreen": {
           "$ref": "#/definitions/boolean",
           "description": "Keeps the bar, with its popups and tooltips, on native full-screen Spaces, where it sits as on the desktop, over the edge of the full-screen app, and over an app that covers a display while it hides the menu bar, such as a slide show. Disabled by default: the bar hides there."

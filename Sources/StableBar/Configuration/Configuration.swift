@@ -792,6 +792,7 @@ struct BarSettings: Decodable, Sendable {
     var hideMenuBar = false
     var hidden = false
     var showOnFullScreen = false
+    var revealOnHover: BarHoverSelection = .groups(.ids([]))
     var hoverDelay = 400.0
     var inset = 12.0
     var spacing = 8.0
@@ -821,7 +822,7 @@ struct BarSettings: Decodable, Sendable {
     var glass = GlassSettings()
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case height, displayScale, position, offset, belowMenuBar, margin, marginHorizontal, marginVertical, keepWindowsClear, keepNotificationsClear, menuBarRevealDelay, hideMenuBar, hidden, showOnFullScreen, hoverDelay, inset, spacing, background, motion, popupTransition, morphPopups, sounds, popupOffset, inlineHoverControls, animationDuration, notchWidth, notchSpacing, fillNotch, style, divider, appearance, followsWallpaper, textFollowsBackground, glass
+        case height, displayScale, position, offset, belowMenuBar, margin, marginHorizontal, marginVertical, keepWindowsClear, keepNotificationsClear, menuBarRevealDelay, hideMenuBar, hidden, showOnFullScreen, revealOnHover, hoverDelay, inset, spacing, background, motion, popupTransition, morphPopups, sounds, popupOffset, inlineHoverControls, animationDuration, notchWidth, notchSpacing, fillNotch, style, divider, appearance, followsWallpaper, textFollowsBackground, glass
     }
 
     init() {}
@@ -851,6 +852,7 @@ struct BarSettings: Decodable, Sendable {
         hideMenuBar = try values.decodeIfPresent(Bool.self, forKey: .hideMenuBar) ?? hideMenuBar
         hidden = try values.decodeIfPresent(Bool.self, forKey: .hidden) ?? hidden
         showOnFullScreen = try values.decodeIfPresent(Bool.self, forKey: .showOnFullScreen) ?? showOnFullScreen
+        revealOnHover = try values.decodeIfPresent(BarHoverSelection.self, forKey: .revealOnHover) ?? revealOnHover
         hoverDelay = try values.decodeIfPresent(Double.self, forKey: .hoverDelay) ?? hoverDelay
         inset = try values.decodeIfPresent(Double.self, forKey: .inset) ?? inset
         spacing = try values.decodeIfPresent(Double.self, forKey: .spacing) ?? spacing
@@ -921,6 +923,15 @@ struct BarSettings: Decodable, Sendable {
     func frame(height: Double, on screen: CGRect, menuBar: Double) -> CGRect {
         let y = position == .bottom ? screen.minY + offset : screen.maxY - top(menuBar: menuBar) - height
         return CGRect(x: screen.minX, y: y, width: screen.width, height: height)
+    }
+
+    func hoverFrame(height: Double, on screen: CGRect, menuBar: Double, nativeHeight: Double, canPush: Bool = false) -> CGRect {
+        if position == .bottom || hideMenuBar || (canPush && !belowMenuBar) {
+            return frame(height: height, on: screen, menuBar: menuBar)
+        }
+        let row = max(menuBar, nativeHeight)
+        let top = belowMenuBar ? row + offset : max(row, offset)
+        return CGRect(x: screen.minX, y: screen.maxY - top - height, width: screen.width, height: height)
     }
 
     var animation: WidgetAnimation {

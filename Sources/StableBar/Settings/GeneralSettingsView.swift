@@ -22,25 +22,26 @@ struct GeneralSettingsView: View {
                         LoginItemSettings()
                     }
                     .id(SettingsSearchResult.login.id)
+                    let bar = StyleFields(store: store, path: "bar",
+                        values: (try? store.effectiveDocument["bar"]?.decoded([String: ConfigurationValue].self)) ?? [:],
+                        set: { editor.change(ConfigurationEdit(action: .bar, properties: $0)) },
+                        unset: { editor.change(ConfigurationEdit(action: .unset, properties: ["bar": .object($0)])) })
+                    SettingsGroup("Bar visibility") {
+                        bar.autoHideStableBar()
+                        bar.showOnFullScreen()
+                    }
+                    .id(SettingsSearchResult.barVisibility.id)
                     SettingsGroup("Native menu bar") {
-                        let bar = StyleFields(store: store, path: "bar",
-                            values: (try? store.effectiveDocument["bar"]?.decoded([String: ConfigurationValue].self)) ?? [:],
-                            set: { editor.change(ConfigurationEdit(action: .bar, properties: $0)) },
-                            unset: { editor.change(ConfigurationEdit(action: .unset, properties: ["bar": .object($0)])) })
                         MenuBarAutoHideSettings()
                         bar.number("Reveal delay", "menuBarRevealDelay", default: 0, in: 0...10000, step: 100, unit: "ms",
-                                   hint: "Wait at the top edge before showing the hidden macOS menu bar. 0 adds no delay. Requires Accessibility access.")
+                                   hint: "Where StableBar auto-hides at the top, push up instead of waiting. 0 adds no delay. Requires Accessibility access.")
                         bar.toggle("Always hide", "hideMenuBar", default: false,
                                    hint: "Keep the macOS menu bar invisible while StableBar runs, even at the top edge.")
                     }
                     .id(SettingsSearchResult.menuBar.id)
                     SettingsGroup("Windows and notifications") {
-                        let bar = StyleFields(store: store, path: "bar",
-                            values: (try? store.effectiveDocument["bar"]?.decoded([String: ConfigurationValue].self)) ?? [:],
-                            set: { editor.change(ConfigurationEdit(action: .bar, properties: $0)) },
-                            unset: { editor.change(ConfigurationEdit(action: .unset, properties: ["bar": .object($0)])) })
                         bar.toggle("Keep windows clear of the bar", "keepWindowsClear", default: false,
-                                   hint: "Moves ordinary windows out from under the bar. Leave it off when AeroSpace, yabai, OmniWM, Rift or KiwiDesk sets gaps.")
+                                   hint: "Moves windows clear on displays where StableBar stays visible. Leave off if your window manager sets gaps.")
                         if let managerGap {
                             HStack(spacing: 8) {
                                 Label("\(managerGap.warning) \(managerGap.setting)", systemImage: "exclamationmark.triangle.fill")
@@ -57,12 +58,8 @@ struct GeneralSettingsView: View {
                         NotificationClearanceSettings(bar: bar, macOSVersion: macOSVersion)
                     }
                     .id(SettingsSearchResult.windows.id)
-                    .task { await checkManagerGap() }
+                    .task(id: store.configuration?.bar.revealOnHover) { await checkManagerGap() }
                     SettingsGroup("Hover") {
-                        let bar = StyleFields(store: store, path: "bar",
-                            values: (try? store.effectiveDocument["bar"]?.decoded([String: ConfigurationValue].self)) ?? [:],
-                            set: { editor.change(ConfigurationEdit(action: .bar, properties: $0)) },
-                            unset: { editor.change(ConfigurationEdit(action: .unset, properties: ["bar": .object($0)])) })
                         bar.number("Delay", "hoverDelay", default: 400, in: 0...2000, step: 50, unit: "ms",
                                    hint: "Wait before tooltips, hover controls and hover popups open. Once one shows, the next widget's opens at once.")
                         bar.toggle("Open hover controls inline", "inlineHoverControls", default: false,
@@ -70,10 +67,6 @@ struct GeneralSettingsView: View {
                     }
                     .id(SettingsSearchResult.hover.id)
                     SettingsGroup("Animation") {
-                        let bar = StyleFields(store: store, path: "bar",
-                            values: (try? store.effectiveDocument["bar"]?.decoded([String: ConfigurationValue].self)) ?? [:],
-                            set: { editor.change(ConfigurationEdit(action: .bar, properties: $0)) },
-                            unset: { editor.change(ConfigurationEdit(action: .unset, properties: ["bar": .object($0)])) })
                         let motion = (try? bar.values["motion"]?.decoded(BarMotion.self)) ?? .smooth
                         bar.row("Motion", "motion") { _ in
                             MotionPicker(selection: bar.stringBinding("motion", default: BarMotion.smooth.rawValue))
@@ -174,7 +167,8 @@ struct GeneralSettingsView: View {
 
     private func checkManagerGap() async {
         guard let configuration = store.configuration else { return }
-        managerGap = await store.windowClearance.checkManagerGap(configuration)
+        let gap = await store.windowClearance.checkManagerGap(configuration)
+        if !Task.isCancelled { managerGap = gap }
     }
 
     private func row<Label: View, Control: View>(@ViewBuilder label: () -> Label, @ViewBuilder control: () -> Control) -> some View {
@@ -189,7 +183,7 @@ struct GeneralSettingsView: View {
         var permissions = store.registry.permissions(for: store.configuration)
         if store.configuration?.bar.keepWindowsClear == true
             || (macOSVersion.supportsNotificationClearance && store.configuration?.bar.keepNotificationsClear == true)
-            || (store.configuration?.bar.menuBarRevealDelay ?? 0) > 0 {
+            || (store.configuration?.bar.menuBarRevealDelay ?? 0) > 0 || store.menuBarDelay.needsPush {
             permissions.removeAll { $0.privacyPane == SourcePermission.accessibility.privacyPane }
             permissions.append(SourcePermission(title: "Accessibility",
                 detail: "StableBar needs access to move windows and notifications, show app menus, and delay the native menu bar.",

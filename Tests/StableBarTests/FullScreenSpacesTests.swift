@@ -62,8 +62,8 @@ import Testing
 }
 
 @Test func settingsSearchFindsTheFullScreenSetting() {
-    #expect(SettingsSearchResult.barPlacement.matches("full screen"))
-    #expect(SettingsSearchResult.barPlacement.matches("fullscreen"))
+    #expect(SettingsSearchResult.barVisibility.matches("full screen"))
+    #expect(SettingsSearchResult.barVisibility.matches("fullscreen"))
 }
 
 /// Popups with an earlier Space behavior close, pinned ones too, even once their widget has left the bar.

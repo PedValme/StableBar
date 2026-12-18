@@ -96,11 +96,18 @@ func menuBarDelayReleasesAStationaryPointerAfterTheFullWait(milliseconds: Double
     let main = WindowClearanceDisplay(frame: CGRect(x: 0, y: 0, width: 1440, height: 900),
         visibleFrame: CGRect(x: 0, y: 60, width: 1440, height: 802),
         barFrame: CGRect(x: 0, y: 822, width: 1440, height: 40), position: .top, desktopTop: 900)
-    let left = WindowClearanceDisplay(frame: CGRect(x: -1920, y: -180, width: 1920, height: 1080),
+    var left = WindowClearanceDisplay(frame: CGRect(x: -1920, y: -180, width: 1920, height: 1080),
         visibleFrame: CGRect(x: -1870, y: -180, width: 1870, height: 1052),
         barFrame: CGRect(x: -1920, y: 812, width: 1920, height: 60), position: .top, desktopTop: 900)
     #expect(frameClearOfBar(CGRect(x: -500, y: 28, width: 800, height: 700), displays: [main, left])
             == CGRect(x: -500, y: 88, width: 800, height: 700))
+    #expect(frameClearOfBar(CGRect(x: -200, y: 38, width: 800, height: 802), displays: [main, left])
+            == CGRect(x: -200, y: 78, width: 800, height: 762))
+    left.autoHides = true
+    let mostlyLeft = CGRect(x: -500, y: 28, width: 800, height: 700)
+    #expect(frameClearOfBar(mostlyLeft, displays: [main, left]) == nil)
+    #expect(managerGap(.aerospace, windows: [mostlyLeft], displays: [main, left], menuBarHides: true) == nil)
+    #expect(originBelowBar(left.frame, bannerTop: 16, displays: [main, left]) == nil)
     #expect(frameClearOfBar(CGRect(x: -200, y: 38, width: 800, height: 802), displays: [main, left])
             == CGRect(x: -200, y: 78, width: 800, height: 762))
 }

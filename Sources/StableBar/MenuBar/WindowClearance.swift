@@ -8,6 +8,7 @@ struct WindowClearanceDisplay: Equatable {
     let visibleFrame: CGRect
     let barFrame: CGRect
     let position: BarPosition
+    var autoHides = false
 
     init(frame: CGRect, visibleFrame: CGRect, configuration: Configuration, display: BarDisplay, desktopTop: CGFloat) {
         let geometry = configuration.barGeometry(for: display)
@@ -34,7 +35,7 @@ private func barDisplay(for frame: CGRect, in displays: [WindowClearanceDisplay]
         let intersection = frame.intersection(display.frame)
         return (display, intersection.isNull ? 0 : intersection.width * intersection.height)
     }
-    guard let (display, area) = overlaps.max(by: { $0.1 < $1.1 }), area > 0,
+    guard let (display, area) = overlaps.max(by: { $0.1 < $1.1 }), area > 0, !display.autoHides,
           display.barFrame.intersects(display.frame) else { return nil }
     return display
 }
@@ -171,13 +172,16 @@ final class WindowClearance: NSObject {
 
     /// The gap the running AeroSpace, yabai or OmniWM needs when one of its windows starts under `configuration`'s bar.
     /// Scenes replace it, so drawing never reads this Mac's windows.
-    @ObservationIgnored var checkManagerGap: @MainActor (_ configuration: Configuration) async -> ManagerGap? = { configuration in
-        guard AXIsProcessTrusted(), let manager = [WorkspaceSource.aerospace, .yabai, .omniwm].first(where: \.isRunning) else { return nil }
+    @ObservationIgnored lazy var checkManagerGap: @MainActor (_ configuration: Configuration) async -> ManagerGap? = { [weak self] configuration in
+        guard let self, AXIsProcessTrusted(), let manager = [WorkspaceSource.aerospace, .yabai, .omniwm].first(where: \.isRunning) else { return nil }
         let screens = NSScreen.screens
         let displays = screens.map {
-            WindowClearanceDisplay(frame: $0.frame, visibleFrame: $0.visibleFrame, configuration: configuration,
-                                   display: BarDisplay(screen: $0), desktopTop: screens[0].frame.maxY)
+            var display = WindowClearanceDisplay(frame: $0.frame, visibleFrame: $0.visibleFrame, configuration: configuration,
+                                                 display: BarDisplay(screen: $0), desktopTop: screens[0].frame.maxY)
+            display.autoHides = self.displays.contains { $0.frame == display.frame && $0.autoHides }
+            return display
         }
+        guard displays.contains(where: { !$0.autoHides }) else { return nil }
         let pids = NSWorkspace.shared.runningApplications.filter {
             $0.activationPolicy == .regular && !$0.isHidden && $0.processIdentifier != ProcessInfo.processInfo.processIdentifier
         }.map(\.processIdentifier)

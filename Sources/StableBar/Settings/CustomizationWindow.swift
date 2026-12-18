@@ -508,6 +508,35 @@ struct StyleFields {
         }
     }
 
+    func autoHideStableBar() -> some View {
+        let key = "revealOnHover"
+        var options: [(title: String, value: ConfigurationValue)] = [
+            ("Off", .array([])), ("All displays", .string("all")), ("External displays", .string("external"))
+        ]
+        options += ScreenKind.allCases.map { ($0.title, .string($0.selection)) }
+        options += NSScreen.screens.enumerated().compactMap { index, screen in
+            guard let uuid = screen.displayUUID else { return nil }
+            let title = "\(screen.localizedName) (\(index + 1))"
+            return (title, .object(["displays": .array([.string(uuid.uuidString)])]))
+        }
+        return row("Auto-hide StableBar", key, hint: "Pause at the edge for StableBar. Push farther up for the hidden macOS menu bar. The second gesture needs Accessibility access.") { _ in
+            let saved = property(key).editingValue
+            let value = saved == .null ? .array([]) : saved ?? .array([])
+            let title = options.first { $0.value == value }?.title ?? "Custom displays"
+            SettingsMenu(title: "Auto-hide StableBar", selectedTitle: title) {
+                ForEach(options.indices, id: \.self) { index in
+                    let option = options[index]
+                    Button(option.title) { set([key: option.value]) }
+                }
+            }
+        }
+    }
+
+    func showOnFullScreen() -> some View {
+        toggle("Show on full-screen apps", "showOnFullScreen", default: false,
+               hint: "Keep StableBar available over full-screen apps and slide shows.")
+    }
+
     /// The bar's margin: one value for every side, or the sides and the top and bottom each their own once set apart.
     func margin() -> some View {
         let apart = ["marginHorizontal", "marginVertical"].contains { values[$0].map { $0 != .null } ?? false }

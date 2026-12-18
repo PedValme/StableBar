@@ -198,8 +198,9 @@ final class MenuBarStrip: NSResponder {
         let pointer = CGEvent(source: nil)?.location ?? .zero
         let primaryTop = NSScreen.screens.first?.frame.maxY ?? 0
         let hovering = levels.strips.contains { id in
-            panels[id].map { CGRect(x: $0.frame.minX, y: primaryTop - $0.frame.maxY, width: $0.frame.width, height: $0.frame.height)
-                .contains(pointer) } ?? false
+            guard let panel = panels[id], !panel.ignoresMouseEvents else { return false }
+            return CGRect(x: panel.frame.minX, y: primaryTop - panel.frame.maxY, width: panel.frame.width, height: panel.frame.height)
+                .contains(pointer)
         }
         let interval = MenuBarStripState.checkInterval(strips: levels.strips, notched: notched, readsClosely: levels.readsClosely,
                                                        hovering: hovering)

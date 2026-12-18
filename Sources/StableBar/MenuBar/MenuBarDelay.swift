@@ -46,32 +46,31 @@ struct MenuBarHover {
 
     let milliseconds: Double
     let menuBars: [CGRect]
-    private(set) var deadline: TimeInterval?
-    private var hoveredBar: CGRect?
-    private var revealed = false
+    private var state = MenuBarReveal()
+    private var hoveredBar: Int?
+    var deadline: TimeInterval? { state.deadline }
 
     init(milliseconds: Double, menuBars: [CGRect]) {
         self.milliseconds = milliseconds
         self.menuBars = menuBars
     }
 
-    mutating func move(_ point: CGPoint, now: TimeInterval) -> CGPoint {
-        let bar = menuBars.first { $0.contains(point) }
-        if bar != hoveredBar {
-            deadline = nil
-            revealed = false
-            hoveredBar = bar
+    mutating func move(_ point: CGPoint, now: TimeInterval, deltaY: Int64 = 0, push: (Int) -> Bool = { _ in false }) -> CGPoint {
+        let index = menuBars.firstIndex { $0.contains(point) }
+        if index != hoveredBar {
+            _ = state.handle(.leftBar)
+            hoveredBar = index
         }
-        guard let bar else { return point }
-        if point.y > bar.minY + Self.holdDepth {
-            deadline = nil
-        } else if !revealed {
-            if deadline == nil { deadline = now + milliseconds / 1000 }
-            if now >= deadline! {
-                deadline = nil
-                revealed = true
-            } else {
-                return CGPoint(x: point.x, y: bar.minY + Self.holdDepth)
+        guard let index else { return point }
+        let bar = menuBars[index]
+        let event: MenuBarReveal.Event
+        if point.y > bar.minY + Self.holdDepth { event = .leftEdge }
+        else if push(index) { event = .push(at: now, deltaY: deltaY) }
+        else { event = .edge(at: now, delay: milliseconds) }
+        for effect in state.handle(event) {
+            switch effect {
+            case .hold: return CGPoint(x: point.x, y: bar.minY + Self.holdDepth)
+            case .reveal: return CGPoint(x: point.x, y: bar.minY)
             }
         }
         return point
@@ -80,30 +79,34 @@ struct MenuBarHover {
     mutating func reveal(_ point: CGPoint, now: TimeInterval) -> CGPoint? {
         guard let deadline, now >= deadline else { return nil }
         _ = move(point, now: now)
-        guard revealed, let hoveredBar else { return nil }
-        return CGPoint(x: point.x, y: hoveredBar.minY)
+        guard state.mode == .revealed, let hoveredBar else { return nil }
+        return CGPoint(x: point.x, y: menuBars[hoveredBar].minY)
     }
 
     mutating func cancel() {
-        deadline = nil
+        _ = state.handle(.leftBar)
         hoveredBar = nil
-        revealed = false
     }
 }
 
 @MainActor
 final class MenuBarDelay {
     private var hover = MenuBarHover(milliseconds: 0, menuBars: [])
+    private var pushBars: [Int: BarHover] = [:]
     private var tap: CFMachPort?
     private var revealTimer: Timer?
     private var permissionTimer: Timer?
+    var onAccessChange: (() -> Void)?
+    var isActive: Bool { tap != nil }
+    var needsPush: Bool { !pushBars.isEmpty }
 
-    func update(milliseconds: Double, menuBars: [CGRect]) {
-        if hover.milliseconds != milliseconds || hover.menuBars != menuBars {
+    func update(milliseconds: Double, menuBars: [CGRect], pushBars: [Int: BarHover]) {
+        if hover.milliseconds != milliseconds || hover.menuBars != menuBars || self.pushBars != pushBars {
             cancelReveal()
             hover = MenuBarHover(milliseconds: milliseconds, menuBars: menuBars)
+            self.pushBars = pushBars
         }
-        guard milliseconds > 0 else { stop(); return }
+        guard milliseconds > 0 || needsPush else { stop(); return }
         if permissionTimer == nil {
             let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refreshAccess() }
@@ -116,7 +119,9 @@ final class MenuBarDelay {
     }
 
     private func refreshAccess() {
-        guard AXIsProcessTrusted(), UserDefaults.standard.bool(forKey: "_HIHideMenuBar") else {
+        let wasActive = isActive
+        defer { if wasActive != isActive && needsPush { onAccessChange?() } }
+        guard AXIsProcessTrusted(), MenuBarAutoHide.isOn() else {
             removeTap()
             return
         }
@@ -141,7 +146,12 @@ final class MenuBarDelay {
 
     private func move(_ event: CGEvent) {
         let previous = hover.deadline
-        event.location = hover.move(event.location, now: ProcessInfo.processInfo.systemUptime)
+        let point = event.location
+        let destination = hover.move(point, now: ProcessInfo.processInfo.systemUptime,
+                                     deltaY: event.getIntegerValueField(.mouseEventDeltaY)) { index in
+            pushBars[index]?.isOnActiveSpace == true
+        }
+        if destination != point { event.location = destination }
         if previous != hover.deadline {
             revealTimer?.invalidate()
             revealTimer = nil
