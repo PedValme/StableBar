@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// The command palette's physical card: search header, idle world clock, pinned hero answer with notation chips,
-/// section-grouped list with floating glass selection sled, live in-place switches, magnetic row scrubbing, specular
-/// rim lighting, wall-impact glow and a tactile mechanical keycap legend.
+/// section-grouped list, live in-place switches, magnetic row scrubbing, specular rim lighting, wall-impact glow and a
+/// keycap legend.
 struct CommandPaletteView: View {
     let palette: CommandPalette
     var focusOnAppear = true
@@ -21,23 +21,12 @@ struct CommandPaletteView: View {
 
     var body: some View {
         let motion = palette.motion
-        let departing = motion.departing
-        // Copies stay off the screen once it's shared, even on a panel already on its way out.
-        let machine: CommandPaletteStateMachine = if let departing, let snapshot = departing.machine {
-            if Autopilot.shared.screenSharing {
-                departing.scope == .clipboard ? palette.machine : snapshot.hidingClipboard()
-            } else {
-                snapshot
-            }
-        } else {
-            palette.machine
-        }
-        let visible = departing != nil || machine.mode == .open
+        let machine = palette.machine
 
         Group {
-            if visible {
+            if machine.mode == .open {
                 let look = palette.look
-                let isLoading = departing == nil && machine.isLoading
+                let isLoading = machine.isLoading
                 let listLayout = PaletteCardLayout.listLayout(for: machine)
                 let cardHeight = PaletteCardLayout.cardHeight(for: machine, layout: listLayout, isLoading: isLoading)
                 let shape = RoundedRectangle(cornerRadius: look.cornerRadius, style: .continuous)
@@ -50,14 +39,11 @@ struct CommandPaletteView: View {
                     shape: shape,
                     cardHeight: cardHeight,
                     contrast: contrast,
-                    reducesMotion: reducesMotion,
                     insetsForMotion: insetsForMotion
                 ) {
                     PaletteCardContent(
                         palette: palette,
                         machine: machine,
-                        isDeparting: departing != nil,
-                        chosenID: departing?.chosenID,
                         isLoading: isLoading,
                         listLayout: listLayout,
                         cardHeight: cardHeight,
@@ -132,19 +118,16 @@ private struct PaletteCardMotionShell<Content: View>: View {
     let shape: RoundedRectangle
     let cardHeight: CGFloat
     let contrast: ColorSchemeContrast
-    let reducesMotion: Bool
     let insetsForMotion: Bool
     let content: Content
 
     init(motion: PaletteMotion, look: PaletteLook, shape: RoundedRectangle, cardHeight: CGFloat,
-         contrast: ColorSchemeContrast, reducesMotion: Bool, insetsForMotion: Bool,
-         @ViewBuilder content: () -> Content) {
+         contrast: ColorSchemeContrast, insetsForMotion: Bool, @ViewBuilder content: () -> Content) {
         self.motion = motion
         self.look = look
         self.shape = shape
         self.cardHeight = cardHeight
         self.contrast = contrast
-        self.reducesMotion = reducesMotion
         self.insetsForMotion = insetsForMotion
         self.content = content()
     }
@@ -172,8 +155,6 @@ private struct PaletteCardMotionShell<Content: View>: View {
             .scaleEffect(x: pose.scaleX, y: pose.scaleY, anchor: pose.scaleAnchor)
             .rotationEffect(.degrees(pose.bankZ), anchor: .center)
             .offset(x: pose.offsetX, y: pose.offsetY)
-            .opacity(pose.opacity)
-            .animation(reducesMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.18), value: cardHeight)
             .onContinuousHover { phase in
                 switch phase {
                 case let .active(location):
@@ -308,8 +289,6 @@ private struct PaletteRefusalOverlay: View {
 private struct PaletteCardContent: View {
     let palette: CommandPalette
     let machine: CommandPaletteStateMachine
-    let isDeparting: Bool
-    let chosenID: String?
     let isLoading: Bool
     let listLayout: PaletteCardLayout.ListLayout
     let cardHeight: CGFloat
@@ -326,51 +305,21 @@ private struct PaletteCardContent: View {
             PaletteSearchHeader(
                 scope: machine.scope,
                 query: machine.query,
+                chip: chip,
+                placeholder: placeholder,
                 isLoading: isLoading,
                 look: look,
                 reducesMotion: reducesMotion,
                 focusOnAppear: focusOnAppear,
                 openGeneration: openGeneration,
+                selectsQuery: palette.selectsQuery,
                 onQueryChange: { palette.setQuery($0) }
             )
             Divider().frame(height: 1).opacity(0.42)
-            if machine.showsClocks {
-                PaletteWorldClockStrip(
-                    active: !isDeparting && machine.mode == .open,
-                    fixedClockDate: fixedClockDate,
-                    look: look,
-                    onCopyClock: { palette.copyClock($0) }
-                )
-                Divider().frame(height: 1).opacity(0.32)
-            }
-            if let answer = machine.answer {
-                PaletteHeroAnswerView(
-                    answer: answer,
-                    chip: machine.chip,
-                    selected: machine.selection == 0,
-                    chosen: chosenID == PaletteAnswer.commandID,
-                    look: look,
-                    rowRadius: rowRadius,
-                    motion: palette.motion,
-                    onCopyAnswer: { palette.copyAnswer($0) }
-                )
-                if !listLayout.frames.isEmpty {
-                    Divider().frame(height: 1).opacity(0.32)
-                }
-            }
-            if !listLayout.frames.isEmpty || machine.answer == nil {
-                PaletteResultsListView(
-                    palette: palette,
-                    machine: machine,
-                    layout: listLayout,
-                    isLoading: isLoading,
-                    chosenID: chosenID,
-                    look: look,
-                    rowRadius: rowRadius,
-                    reducesMotion: reducesMotion,
-                    openGeneration: openGeneration,
-                    icons: icons
-                )
+            if let reply = machine.reply {
+                PaletteReplyView(reply: reply, look: look)
+            } else {
+                results
             }
             Divider().frame(height: 1).opacity(0.38)
             PaletteFooterView(
@@ -379,10 +328,96 @@ private struct PaletteCardContent: View {
                 resultCount: machine.results.count,
                 commandCount: machine.results.count { $0.command.answer == nil },
                 canCycleChips: machine.canCycleChips,
+                hasActions: !machine.actions.isEmpty,
+                isAsking: machine.asking != nil || machine.reply != nil,
+                replied: machine.reply?.text != nil,
                 look: look,
                 reducesMotion: reducesMotion,
                 motion: palette.motion
             )
+        }
+        .overlay(alignment: .bottomTrailing) {
+            // Animated on its own, so results that change as ⌘K's list closes still show at once.
+            ZStack {
+                if let selection = machine.actionSelection {
+                    PaletteActionsView(actions: machine.actions, selection: selection, look: look) { palette.chooseAction($0) }
+                        .padding(.trailing, 10)
+                        .padding(.bottom, PaletteCardLayout.footerHeight + 6)
+                        .transition(reducesMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)))
+                }
+            }
+            .animation(reducesMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: machine.actionSelection == nil)
+        }
+    }
+
+    /// The copy whose preview shows beside the clipboard history's rows.
+    private var previewed: ClipboardHistoryStateMachine.Entry? {
+        guard machine.scope == .clipboard, let selected = machine.selected, selected.kind == .clipboard else { return nil }
+        return ClipboardHistory.shared.entries.first { "clipboard:\($0.id)" == selected.id }
+    }
+
+    /// What the field is for besides searching: the command it types for, or the kind of copies listed.
+    private var chip: String? {
+        switch machine.asking {
+        case let .input(command)?: command.title
+        case let .alias(command)?: "Alias for \(command.title)"
+        case let .hotkey(command)?: "Hotkey for \(command.title)"
+        case nil: machine.scope == .clipboard ? machine.clipboardKind.map(PaletteClipboardPreview.title) ?? "Clipboard" : nil
+        }
+    }
+
+    private var placeholder: String {
+        switch machine.asking {
+        case let .input(command)?: command.argument ?? ""
+        case .alias?: "Type one word"
+        case .hotkey?: "Press the keys"
+        case nil: machine.scope == .clipboard ? "Search what you copied" : "Search menus, apps, windows and actions"
+        }
+    }
+
+    @ViewBuilder private var results: some View {
+        if machine.showsClocks {
+            PaletteWorldClockStrip(
+                fixedClockDate: fixedClockDate,
+                meeting: palette.meeting.meeting,
+                look: look,
+                onCopyClock: { palette.copyClock($0) },
+                onJoin: { palette.join($0) }
+            )
+            Divider().frame(height: 1).opacity(0.32)
+        }
+        if let answer = machine.answer {
+            PaletteHeroAnswerView(
+                answer: answer,
+                chip: machine.chip,
+                selected: machine.selection == 0,
+                look: look,
+                rowRadius: rowRadius,
+                onCopyAnswer: { palette.copyAnswer($0) }
+            )
+            if !listLayout.frames.isEmpty {
+                Divider().frame(height: 1).opacity(0.32)
+            }
+        }
+        if !listLayout.frames.isEmpty || machine.answer == nil {
+            HStack(spacing: 0) {
+                PaletteResultsListView(
+                    palette: palette,
+                    machine: machine,
+                    layout: listLayout,
+                    isLoading: isLoading,
+                    look: look,
+                    rowRadius: rowRadius,
+                    reducesMotion: reducesMotion,
+                    openGeneration: openGeneration,
+                    icons: icons
+                )
+                if let entry = previewed {
+                    Divider().opacity(0.32)
+                    PaletteClipboardPreview(entry: entry, look: look)
+                        .frame(width: PaletteCardLayout.previewWidth)
+                }
+            }
         }
     }
 }
@@ -392,11 +427,14 @@ private struct PaletteCardContent: View {
 private struct PaletteSearchHeader: View {
     let scope: CommandPaletteStateMachine.Scope
     let query: String
+    let chip: String?
+    let placeholder: String
     let isLoading: Bool
     let look: PaletteLook
     let reducesMotion: Bool
     let focusOnAppear: Bool
     let openGeneration: Int
+    let selectsQuery: Bool
     let onQueryChange: (String) -> Void
     @FocusState private var focused: Bool
 
@@ -411,9 +449,10 @@ private struct PaletteSearchHeader: View {
                 .foregroundStyle(query.isEmpty && scope == .everything ? AnyShapeStyle(.secondary) : AnyShapeStyle(accent))
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 20, height: 20)
-            if scope == .clipboard {
-                Text("Clipboard")
+            if let chip {
+                Text(chip)
                     .font(look.font(size: 11, weight: .semibold))
+                    .lineLimit(1)
                     .foregroundStyle(accent)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
@@ -421,14 +460,16 @@ private struct PaletteSearchHeader: View {
                     .overlay(Capsule().pixelBorder(accent.opacity(0.28)))
                     .transition(reducesMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
             }
-            TextField(scope == .clipboard ? "Search what you copied" : "Search menus, apps, windows and actions",
-                      text: Binding(get: { query }, set: { onQueryChange($0) }))
+            TextField(placeholder, text: Binding(get: { query }, set: { onQueryChange($0) }))
                 .textFieldStyle(.plain)
                 .font(look.font(size: 18))
                 .focused($focused)
                 .onAppear { if focusOnAppear { focused = true } }
                 .onChange(of: openGeneration) { _, _ in
-                    if focusOnAppear { focused = true }
+                    guard focusOnAppear else { return }
+                    focused = true
+                    // The field takes the keyboard on the next pass, and only then can select its text.
+                    if selectsQuery { DispatchQueue.main.async { NSApp.sendAction(#selector(NSText.selectAll(_:)), to: nil, from: nil) } }
                 }
             // Keep trailing control slots stable so typing the first character never shifts the text field.
             ZStack {
@@ -444,9 +485,7 @@ private struct PaletteSearchHeader: View {
                 .hoverFill(foreground.opacity(0.08), in: Circle(), enabled: showClear)
                 .help("Clear search")
                 .opacity(showClear ? 1 : 0)
-                .scaleEffect(showClear ? 1 : (reducesMotion ? 1 : 0.8))
                 .allowsHitTesting(showClear)
-                .animation(reducesMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.16), value: showClear)
             }
             .frame(width: 22, height: 22)
             if isLoading {
@@ -457,27 +496,26 @@ private struct PaletteSearchHeader: View {
         .padding(.horizontal, 16)
         .frame(height: PaletteCardLayout.headerHeight)
         .animation(reducesMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.18), value: isLoading)
-        .animation(reducesMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2), value: scope)
+        .animation(reducesMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.2), value: chip)
     }
 }
 
 // MARK: - Idle world clock strip
 
 private struct PaletteWorldClockStrip: View {
-    let active: Bool
     let fixedClockDate: Date?
+    let meeting: HUDMeeting.Meeting?
     let look: PaletteLook
     let onCopyClock: (Int) -> Void
+    let onJoin: (URL) -> Void
 
     var body: some View {
         if let fixedClockDate {
             worldClockRow(at: fixedClockDate)
-        } else if active {
+        } else {
             TimelineView(.everyMinute) { context in
                 worldClockRow(at: context.date)
             }
-        } else {
-            worldClockRow(at: .now)
         }
     }
 
@@ -513,9 +551,43 @@ private struct PaletteWorldClockStrip: View {
                 .accessibilityLabel("Copy \(place.name) time, \(time)")
             }
             Spacer(minLength: 0)
+            if let meeting {
+                meetingView(meeting)
+                    .transition(.opacity)
+            }
         }
         .padding(.horizontal, 14)
         .frame(height: PaletteCardLayout.clockHeight)
+        .animation(.easeOut(duration: 0.2), value: meeting)
+    }
+
+    /// The meeting going on or coming within the hour, with a button that joins its call.
+    private func meetingView(_ meeting: HUDMeeting.Meeting) -> some View {
+        let accent = look.accent
+        return HStack(spacing: 6) {
+            Image(systemName: meeting.live ? "video.fill" : "calendar")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(meeting.live ? AnyShapeStyle(accent) : AnyShapeStyle(.tertiary))
+            Text(meeting.title)
+                .font(look.font(size: 11.5, weight: .medium))
+                .lineLimit(1)
+                .frame(maxWidth: 150, alignment: .leading)
+            Text(meeting.countdown)
+                .font(look.font(size: 11))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            if let link = meeting.link {
+                Button("Join") { onJoin(link) }
+                    .buttonStyle(PressButtonStyle(depth: 0.1))
+                    .font(look.font(size: 11, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(accent.opacity(0.14)))
+                    .overlay(Capsule().pixelBorder(accent.opacity(0.28)))
+            }
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -525,10 +597,8 @@ private struct PaletteHeroAnswerView: View {
     let answer: PaletteAnswer
     let chip: Int
     let selected: Bool
-    let chosen: Bool
     let look: PaletteLook
     let rowRadius: CGFloat
-    let motion: PaletteMotion
     let onCopyAnswer: (Int) -> Void
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -541,7 +611,6 @@ private struct PaletteHeroAnswerView: View {
         let cardShape = RoundedRectangle(cornerRadius: rowRadius, style: .continuous)
         let accent = look.accent
         let foreground = look.foreground
-        let commitBoost = chosen ? (1 + 0.012 * motion.selection.commit.value * motion.feel.travel) : 1.0
 
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 12) {
@@ -600,7 +669,6 @@ private struct PaletteHeroAnswerView: View {
         .overlay(cardShape.pixelBorder(selected ? accent.opacity(contrast == .increased ? 0.75 : 0.36) : foreground.opacity(0.08)))
         .contentShape(cardShape)
         .onTapGesture { onCopyAnswer(activeChip) }
-        .scaleEffect(commitBoost)
         .padding(.horizontal, PaletteCardLayout.listHorizontalPadding)
         .padding(.vertical, 6)
         .frame(height: height)
@@ -639,7 +707,6 @@ private struct PaletteHeroAnswerView: View {
         Text(value)
             .font(look.font(size: size, weight: .semibold))
             .monospacedDigit()
-            .contentTransition(.numericText())
             .lineLimit(1)
             .truncationMode(.middle)
     }
@@ -706,7 +773,6 @@ private struct PaletteResultsListView: View {
     let machine: CommandPaletteStateMachine
     let layout: PaletteCardLayout.ListLayout
     let isLoading: Bool
-    let chosenID: String?
     let look: PaletteLook
     let rowRadius: CGFloat
     let reducesMotion: Bool
@@ -716,6 +782,9 @@ private struct PaletteResultsListView: View {
     @State private var scrub = PaletteScrub()
     @GestureState private var scrubbing = false
     @State private var scrollMetrics = PaletteScrollMetrics()
+    /// Where the pointer was last on screen, so a row selects itself only when the pointer moves onto it, not when the
+    /// list scrolls under a pointer at rest.
+    @State private var pointer = NSEvent.mouseLocation
     @Environment(\.colorSchemeContrast) private var contrast
 
     private enum ListElement: Identifiable {
@@ -724,7 +793,9 @@ private struct PaletteResultsListView: View {
         case sectionGap(Int)
         case sectionHeader(CommandPaletteStateMachine.Section, Int, Int)
         case rowGap(Int)
-        case row(Int)
+        /// The row at this index of the results, known by its command's id, so a row keeps one identity as the list
+        /// changes around it.
+        case row(Int, String)
 
         var id: String {
             switch self {
@@ -733,7 +804,7 @@ private struct PaletteResultsListView: View {
             case let .sectionGap(section): "sgap:\(section)"
             case let .sectionHeader(_, _, section): "shdr:\(section)"
             case let .rowGap(index): "rgap:\(index)"
-            case let .row(index): "row:\(index)"
+            case let .row(_, id): "row:\(id)"
             }
         }
     }
@@ -748,7 +819,7 @@ private struct PaletteResultsListView: View {
         if machine.sections.isEmpty {
             for offset in 0..<count {
                 if offset > 0 { elements.append(.rowGap(start + offset)) }
-                elements.append(.row(start + offset))
+                elements.append(.row(start + offset, machine.results[start + offset].command.id))
             }
         } else {
             for (sectionOffset, group) in machine.sections.enumerated() {
@@ -756,7 +827,7 @@ private struct PaletteResultsListView: View {
                 elements.append(.sectionHeader(group.section, group.count, sectionOffset))
                 for (rowOffset, index) in group.range.enumerated() {
                     if rowOffset > 0 { elements.append(.rowGap(index)) }
-                    elements.append(.row(index))
+                    elements.append(.row(index, machine.results[index].command.id))
                 }
             }
         }
@@ -769,7 +840,7 @@ private struct PaletteResultsListView: View {
         let listCount = max(machine.results.count - start, 0)
         let elements = listElements()
         let motion = palette.motion
-        let pressedID = motion.selection.pressedRowID
+        let pressedID = motion.pressedRowID
 
         ScrollViewReader { scroll in
             ScrollView {
@@ -787,46 +858,39 @@ private struct PaletteResultsListView: View {
                                 Color.clear.frame(height: PaletteCardLayout.rowSpacing)
                             case let .sectionHeader(section, count, _):
                                 sectionHeader(section, count: count)
-                            case let .row(index):
+                            case let .row(index, _):
                                 let result = machine.results[index]
                                 let selected = index == machine.selection
                                 let isPressed = pressedID == result.command.id && result.command.isEnabled
-                                let isChosen = chosenID == result.command.id
-                                let dimmedForCommit = chosenID != nil && !isChosen
                                 PaletteRowView(
                                     result: result,
                                     selected: selected,
                                     pressed: isPressed,
-                                    chosen: isChosen,
-                                    dimmedForCommit: dimmedForCommit,
                                     error: machine.errors[result.command.id],
                                     look: look,
                                     rowRadius: rowRadius,
                                     reducesMotion: reducesMotion,
-                                    hoverResetToken: openGeneration,
                                     motion: motion,
                                     icons: icons,
                                     onChoose: { palette.choose(result.command.id) }
                                 )
                                 .equatable()
                                 .padding(.horizontal, PaletteCardLayout.listHorizontalPadding)
-                                .id(result.command.id)
                             }
                         }
-                    }
-                    .background(alignment: .topLeading) {
-                        PaletteSelectionSledView(
-                            selection: motion.selection,
-                            accent: look.accent,
-                            rowRadius: rowRadius,
-                            contrast: contrast
-                        )
                     }
                     .coordinateSpace(name: "paletteList")
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("paletteViewport")).minY } action: {
                         scrollMetrics.contentTop = $0
                     }
                     .contentShape(Rectangle())
+                    .onContinuousHover(coordinateSpace: .named("paletteList")) { phase in
+                        guard case let .active(location) = phase, NSEvent.mouseLocation != pointer else { return }
+                        pointer = NSEvent.mouseLocation
+                        if let offset = PaletteCardLayout.rowIndex(at: location, frames: layout.frames) {
+                            palette.selectFromPointer(start + offset)
+                        }
+                    }
                     .gesture(
                         DragGesture(minimumDistance: 0, coordinateSpace: .named("paletteList"))
                             .updating($scrubbing) { _, state, _ in state = true }
@@ -855,6 +919,7 @@ private struct PaletteResultsListView: View {
             }
             .onChange(of: openGeneration) { _, _ in
                 _ = scrub.handle(.reset)
+                pointer = NSEvent.mouseLocation
             }
             .onChange(of: machine.query) { _, _ in
                 scroll.scrollTo("paletteTop", anchor: .top)
@@ -864,9 +929,8 @@ private struct PaletteResultsListView: View {
                 if selection <= machine.listStartIndex {
                     scroll.scrollTo("paletteTop", anchor: .top)
                 } else {
-                    withAnimation(reducesMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.16)) {
-                        scroll.scrollTo(machine.results[selection].command.id)
-                    }
+                    // A lazy stack finds only the rows it has built by their own `id`, but any row by the ForEach's.
+                    scroll.scrollTo(ListElement.row(selection, machine.results[selection].command.id).id)
                 }
             }
         }
@@ -882,14 +946,13 @@ private struct PaletteResultsListView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 40)
                 }
-                .transition(.opacity)
             }
         }
     }
 
     private func sectionHeader(_ section: CommandPaletteStateMachine.Section, count: Int) -> some View {
         HStack(spacing: 6) {
-            Text(section.title.uppercased())
+            Text(section == .fallbacks ? "Use “\(machine.query.trimmingCharacters(in: .whitespaces))” with" : section.title.uppercased())
                 .font(look.font(size: 10, weight: .semibold))
                 .tracking(0.6)
                 .foregroundStyle(contrast == .increased ? .secondary : .tertiary)
@@ -914,7 +977,7 @@ private struct PaletteResultsListView: View {
                 } else {
                     nil
                 }
-                palette.motion.selection.setPressed(pressed, rowID: rowID)
+                palette.motion.setPressed(pressed, rowID: rowID)
             case let .select(offset): palette.selectFromPointer(listStart + offset)
             case let .choose(offset):
                 let index = listStart + offset
@@ -925,48 +988,20 @@ private struct PaletteResultsListView: View {
     }
 }
 
-/// The single floating selection sled that glides behind rows, stretches along its travel direction,
-/// compresses under pointer press and brightens briefly on command commit.
-private struct PaletteSelectionSledView: View {
-    let selection: PaletteSelectionMotion
-    let accent: Color
-    let rowRadius: CGFloat
-    let contrast: ColorSchemeContrast
-
-    var body: some View {
-        let commit = selection.commit.value
-        let pillOpacity = min(1, max(0, selection.opacity.value))
-        let shape = RoundedRectangle(cornerRadius: rowRadius, style: .continuous)
-        shape
-            .fill(accent.opacity(0.2 + 0.16 * commit))
-            .overlay(shape.pixelBorder(accent.opacity(contrast == .increased ? 0.72 : (0.34 + 0.26 * commit))))
-            .frame(height: selection.pillHeight)
-            .scaleEffect(x: selection.pillScaleX, y: selection.pillScaleY, anchor: .center)
-            .padding(.horizontal, PaletteCardLayout.listHorizontalPadding)
-            .offset(y: selection.pillY)
-            .opacity(pillOpacity)
-            .allowsHitTesting(false)
-    }
-}
-
-// MARK: - Row with tactile icon lift, press sink & live switch
+// MARK: - Row with press sink & live switch
 
 private struct PaletteRowView: View, Equatable {
     let result: RankedPaletteCommand
     let selected: Bool
     let pressed: Bool
-    let chosen: Bool
-    let dimmedForCommit: Bool
     let error: String?
     let look: PaletteLook
     let rowRadius: CGFloat
     let reducesMotion: Bool
-    let hoverResetToken: Int
     let motion: PaletteMotion
     let icons: WorkspaceAppIcons
     let onChoose: () -> Void
 
-    @State private var hovered = false
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.displayScale) private var displayScale
 
@@ -974,32 +1009,28 @@ private struct PaletteRowView: View, Equatable {
         lhs.result == rhs.result
             && lhs.selected == rhs.selected
             && lhs.pressed == rhs.pressed
-            && lhs.chosen == rhs.chosen
-            && lhs.dimmedForCommit == rhs.dimmedForCommit
             && lhs.error == rhs.error
             && lhs.look == rhs.look
             && lhs.rowRadius == rhs.rowRadius
             && lhs.reducesMotion == rhs.reducesMotion
-            && lhs.hoverResetToken == rhs.hoverResetToken
     }
 
     var body: some View {
         let command = result.command
         let accent = look.accent
         let foreground = look.foreground
-        let feel = motion.feel
-        let travel = feel.travel
-        let detail = command.path.isEmpty ? command.subtitle : ([command.subtitle].compactMap { $0 } + command.path).joined(separator: " › ")
-
-        let iconScale: Double = 1 + (selected ? 0.06 : hovered ? 0.025 : 0.0) * travel
+        let detail = command.input.map { "“\($0)”" }
+            ?? (command.path.isEmpty ? command.subtitle : ([command.subtitle].compactMap { $0 } + command.path).joined(separator: " › "))
+        let iconScale: Double = 1 + (selected ? 0.06 : 0.0) * motion.feel.travel
         let pressLook = pressed
-            ? PressSink.look(amount: motion.selection.rowPress.value, depth: 0.014, feel: feel)
+            ? PressSink.look(amount: motion.rowPress.value, depth: 0.014, feel: motion.feel)
             : (scale: 1.0, opacity: 1.0)
-        let commitBoost = chosen ? (1 + 0.012 * motion.selection.commit.value * travel) : 1.0
 
         HStack(spacing: 11) {
             ZStack {
-                if let id = command.clipboardImage, let image = ClipboardHistory.shared.thumbnail(id, size: 24 * displayScale) {
+                if command.kind == .emoji {
+                    Text(command.emoji).font(.system(size: 19))
+                } else if let id = command.clipboardImage, let image = ClipboardHistory.shared.thumbnail(id, size: 24 * displayScale) {
                     Image(nsImage: image).resizable().interpolation(.high).scaledToFill()
                         .frame(width: 24, height: 24)
                         .clipShape(RoundedRectangle(cornerRadius: 5, style: .continuous))
@@ -1016,7 +1047,6 @@ private struct PaletteRowView: View, Equatable {
             }
             .frame(width: 24, height: 24)
             .scaleEffect(iconScale)
-            .animation(reducesMotion ? .easeOut(duration: 0.1) : .snappy(duration: 0.14), value: selected)
             VStack(alignment: .leading, spacing: 1.5) {
                 Text(CommandPaletteView.highlighted(command.title, result.titleMatches,
                                                     font: look.font(size: 13.5, weight: .regular),
@@ -1059,19 +1089,15 @@ private struct PaletteRowView: View, Equatable {
         .padding(.horizontal, 10)
         .frame(height: PaletteCardLayout.rowHeight)
         .background {
-            RoundedRectangle(cornerRadius: rowRadius, style: .continuous)
-                .fill(foreground.opacity(hovered && !selected ? 0.065 : 0))
-                .animation(.easeOut(duration: HoverFillFade.duration(hovering: hovered && !selected)), value: hovered && !selected)
+            let shape = RoundedRectangle(cornerRadius: rowRadius, style: .continuous)
+            if selected {
+                shape.fill(accent.opacity(0.2))
+                    .overlay(shape.pixelBorder(accent.opacity(contrast == .increased ? 0.72 : 0.34)))
+            }
         }
-        .scaleEffect(pressLook.scale * commitBoost)
-        .opacity((command.isEnabled ? 1 : 0.42) * pressLook.opacity * (dimmedForCommit ? 0.55 : 1))
+        .scaleEffect(pressLook.scale)
+        .opacity((command.isEnabled ? 1 : 0.42) * pressLook.opacity)
         .contentShape(Rectangle())
-        .onHover { hovering in
-            if hovering != hovered { hovered = hovering }
-        }
-        .onChange(of: hoverResetToken) { _, _ in
-            if hovered { hovered = false }
-        }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(command.isOn != nil ? [.isToggle] : (selected ? [.isButton, .isSelected] : .isButton))
         .accessibilityValue(command.isOn.map { $0 ? "On" : "Off" } ?? "")
@@ -1124,11 +1150,17 @@ private struct PaletteRowView: View, Equatable {
         case .stableBar: "StableBar"
         case .clipboard: "Paste"
         case .answer: "Copy"
+        case .file: "File"
+        case .script: "Command"
+        case .snippet: "Snippet"
+        case .system: "macOS"
+        case .emoji: "Emoji"
+        case .agent: "Agent"
         }
     }
 }
 
-// MARK: - Mechanical keycap footer & magnetic grab handle
+// MARK: - Keycap footer & magnetic grab handle
 
 private struct PaletteFooterView: View {
     let selectedCommand: PaletteCommand?
@@ -1136,6 +1168,11 @@ private struct PaletteFooterView: View {
     let resultCount: Int
     let commandCount: Int
     let canCycleChips: Bool
+    let hasActions: Bool
+    /// Whether Escape goes back to the search, from typing what a command asks for or from an agent's answer.
+    let isAsking: Bool
+    /// Whether an agent's answer is there to copy and paste.
+    let replied: Bool
     let look: PaletteLook
     let reducesMotion: Bool
     let motion: PaletteMotion
@@ -1143,32 +1180,33 @@ private struct PaletteFooterView: View {
     @State private var footerHovered = false
 
     var body: some View {
-        let actionLabel = selectedCommand?.action ?? (scope == .clipboard ? "Paste" : "Run")
-        let travel = motion.feel.travel
-        let showsMove = resultCount > 1
+        let actionLabel = replied ? "Copy" : selectedCommand?.action ?? (scope == .clipboard ? "Paste" : "Run")
+        let showsMove = resultCount > 1 && !replied
+        let tabLabel = canCycleChips ? "Format" : scope == .clipboard ? "Filter"
+            : isAsking ? nil : selectedCommand?.argument
 
         HStack(spacing: 10) {
             if showsMove {
-                PaletteKeycapHintView(key: "↑↓", label: "Move", spring: motion.keyNav, travel: travel, look: look)
+                PaletteKeycapHintView(key: "↑↓", label: "Move", look: look)
             }
-            PaletteKeycapHintView(key: "↵", label: actionLabel, spring: motion.keyReturn, travel: travel, look: look)
-            if selectedCommand?.answer != nil {
-                PaletteKeycapHintView(key: "⌘↵", label: "Paste", spring: motion.keyReturn, travel: travel, look: look)
-                    .transition(.opacity)
+            PaletteKeycapHintView(key: "↵", label: actionLabel, look: look)
+            if selectedCommand?.answer != nil || replied {
+                PaletteKeycapHintView(key: "⌘↵", label: "Paste", look: look)
             }
-            if canCycleChips {
-                PaletteKeycapHintView(key: "Tab", label: "Format", spring: motion.keyNav, travel: travel, look: look)
-                    .transition(.opacity)
+            if let tabLabel {
+                PaletteKeycapHintView(key: "Tab", label: tabLabel, look: look)
             }
-            PaletteKeycapHintView(key: "Esc", label: "Close", spring: motion.keyEscape, travel: travel, look: look)
+            PaletteKeycapHintView(key: "Esc", label: isAsking ? "Back" : "Close", look: look)
             Spacer()
-            if commandCount > 0 {
+            if hasActions && !isAsking {
+                PaletteKeycapHintView(key: "⌘K", label: "Actions", look: look)
+            }
+            if commandCount > 0 && !replied {
                 Text(scope == .clipboard ? "\(commandCount) \(commandCount == 1 ? "item" : "items")"
                      : "\(commandCount) \(commandCount == 1 ? "command" : "commands")")
                     .font(look.font(size: 11))
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
-                    .contentTransition(.numericText())
             }
         }
         .padding(.horizontal, 14)
@@ -1186,8 +1224,6 @@ private struct PaletteFooterView: View {
         }
         .contentShape(Rectangle())
         .onHover { footerHovered = $0 }
-        .animation(reducesMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.16), value: selectedCommand?.answer != nil)
-        .animation(reducesMotion ? .easeOut(duration: 0.12) : .snappy(duration: 0.16), value: canCycleChips)
     }
 }
 
@@ -1222,27 +1258,156 @@ private struct PaletteFooterGripView: View {
 private struct PaletteKeycapHintView: View {
     let key: String
     let label: String
-    let spring: Spring
-    let travel: Double
     let look: PaletteLook
 
     var body: some View {
-        let p = min(max(spring.value, 0), 1)
         let foreground = look.foreground
         HStack(spacing: 4) {
             Text(key)
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(p > 0.1 ? .primary : .secondary)
+                .foregroundStyle(.secondary)
                 .padding(.horizontal, 5)
                 .padding(.vertical, 1.5)
-                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(foreground.opacity(0.08 + 0.12 * p)))
-                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).pixelBorder(foreground.opacity(0.1 + 0.15 * p)))
-                .shadow(color: .black.opacity(0.16 * (1 - p)), radius: 0.5, x: 0, y: 1 - p)
-                .scaleEffect(1 - 0.10 * p * travel)
-                .offset(y: 1.0 * p * travel)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(foreground.opacity(0.08)))
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).pixelBorder(foreground.opacity(0.1)))
+                .shadow(color: .black.opacity(0.16), radius: 0.5, x: 0, y: 1)
             Text(label)
                 .font(look.font(size: 11))
                 .foregroundStyle(.tertiary)
         }
+    }
+}
+
+// MARK: - Actions, an agent's answer and a copy's preview
+
+/// ⌘K's list of what the selected command does besides running, each with its shortcut.
+private struct PaletteActionsView: View {
+    let actions: [PaletteCommand.Action]
+    let selection: Int
+    let look: PaletteLook
+    let onChoose: (String) -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        VStack(spacing: 2) {
+            ForEach(Array(actions.enumerated()), id: \.element.id) { index, action in
+                Button { onChoose(action.id) } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: action.symbol)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(index == selection ? AnyShapeStyle(look.accent) : AnyShapeStyle(.secondary))
+                            .frame(width: 18)
+                        Text(action.title)
+                            .font(look.font(size: 12.5))
+                            .lineLimit(1)
+                        Spacer(minLength: 12)
+                        if let shortcut = action.shortcut {
+                            Text(shortcut)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: PaletteCardLayout.actionRowHeight)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(index == selection ? look.accent.opacity(0.2) : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(index == selection ? .isSelected : [])
+            }
+        }
+        .padding(5)
+        .frame(width: 250)
+        .modifier(GlassBackground(fill: look.style.background, glass: look.glass, surface: \.popups, shape: shape))
+        .overlay(shape.pixelBorder(look.foreground.opacity(0.12)))
+        .clipShape(shape)
+        .shadow(color: .black.opacity(0.22), radius: 12, y: 4)
+    }
+}
+
+/// A coding agent's answer to a question asked from the palette, which Return copies and ⌘Return pastes.
+private struct PaletteReplyView: View {
+    let reply: CommandPaletteStateMachine.Reply
+    let look: PaletteLook
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(reply.agent, systemImage: "sparkles")
+                .font(look.font(size: 11, weight: .semibold))
+                .foregroundStyle(look.accent)
+            if let failure = reply.failure {
+                Label(failure, systemImage: "exclamationmark.triangle.fill")
+                    .font(look.font(size: 12.5))
+                    .foregroundStyle(.orange)
+            } else if let text = reply.text {
+                ScrollView {
+                    Text((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+                         ?? AttributedString(text))
+                        .font(look.font(size: 13))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Thinking…")
+                        .font(look.font(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .animation(.easeOut(duration: 0.15), value: reply)
+    }
+}
+
+/// The copy selected in the clipboard history, whole: its text, its image or its files.
+private struct PaletteClipboardPreview: View {
+    let entry: ClipboardHistoryStateMachine.Entry
+    let look: PaletteLook
+
+    /// What the search field's chip calls the copies of `kind`, while Tab lists them alone.
+    static func title(_ kind: ClipboardHistoryStateMachine.Kind) -> String {
+        switch kind {
+        case .text: "Text"
+        case .link: "Links"
+        case .image: "Images"
+        case .file: "Files"
+        }
+    }
+
+    var body: some View {
+        Group {
+            switch entry.content {
+            case let .text(text, _):
+                ScrollView {
+                    // A long copy shows its start: laying out all of it would hold up each key that moves the selection.
+                    Text(String(text.prefix(4000)))
+                        .font(look.font(size: 12))
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            case let .image(image):
+                if let image = NSImage(data: image.data) {
+                    Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            case let .files(urls):
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(urls, id: \.self) { url in
+                            Label(url.lastPathComponent, systemImage: "doc")
+                                .font(look.font(size: 12))
+                                .lineLimit(1)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+        .padding(12)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 }

@@ -5,6 +5,30 @@ import Foundation
 struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
     enum Source: String, CaseIterable, Decodable, Sendable {
         case menus, menuBarItems, windows, apps, dockedApps, toggles, audio, popups, reflexes, stableBar
+        /// Files and folders Spotlight finds by name.
+        case files
+        /// Restart, sleep and the like, System Settings panes, Shortcuts and arranging the window in front.
+        case system
+        /// Coding agents' sessions, and asking an agent.
+        case agents
+    }
+
+    /// The web search offered for any search while none of `commands` is a fallback.
+    enum WebSearch: String, CaseIterable, Decodable, Sendable {
+        case google, duckDuckGo = "duckduckgo", bing, brave, kagi, ecosia, none
+
+        /// The engine's name and the address it searches, with `{query}` for the search; nil for none.
+        var engine: (name: String, url: String)? {
+            switch self {
+            case .google: ("Google", "https://www.google.com/search?q={query}")
+            case .duckDuckGo: ("DuckDuckGo", "https://duckduckgo.com/?q={query}")
+            case .bing: ("Bing", "https://www.bing.com/search?q={query}")
+            case .brave: ("Brave", "https://search.brave.com/search?q={query}")
+            case .kagi: ("Kagi", "https://kagi.com/search?q={query}")
+            case .ecosia: ("Ecosia", "https://www.ecosia.org/search?q={query}")
+            case .none: nil
+            }
+        }
     }
 
     /// Off by default: nothing opens the palette and it doesn't follow the app in front.
@@ -15,10 +39,26 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
     var doublePress: DoublePressKey?
     var sources: [Source] = Source.allCases
     var limit = 60
+    /// How many commands run often and lately are listed before anything is typed, after the favorites.
+    var suggestions = 8
+    /// How many seconds after it closes the palette opens again on the last search.
+    var keepSearch = 60
+    var webSearch = WebSearch.google
     var clipboard = ClipboardHistoryConfiguration()
+    var commands: [PaletteCommandConfiguration] = []
+    var snippets: [PaletteSnippetConfiguration] = []
+    /// Pastes a snippet in place of its `keyword` as it's typed in any app.
+    var expandSnippets = false
+    /// Words that find a command first, such as `vs`, by the command's id.
+    var aliases: [String: String] = [:]
+    /// The ids of the commands listed first before anything is typed.
+    var favorites: [String] = []
+    /// Shortcuts that run a command from any app without opening the palette, by the command's id.
+    var hotkeys: [String: HotKeyShortcut] = [:]
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case enabled, hotkey, doublePress, sources, limit, clipboard
+        case enabled, hotkey, doublePress, sources, limit, suggestions, keepSearch, webSearch, clipboard, commands, snippets, expandSnippets,
+             aliases, favorites, hotkeys
     }
 
     init(enabled: Bool = false) {
@@ -38,7 +78,42 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
             throw DecodingError.dataCorruptedError(forKey: .limit, in: values, debugDescription: "The palette lists 5 to 500 commands.")
         }
         self.limit = limit
+        suggestions = try values.decodeIfPresent(Int.self, forKey: .suggestions) ?? 8
+        guard (0...20).contains(suggestions) else {
+            throw DecodingError.dataCorruptedError(forKey: .suggestions, in: values, debugDescription: "The palette suggests 0 to 20 commands.")
+        }
+        keepSearch = try values.decodeIfPresent(Int.self, forKey: .keepSearch) ?? 60
+        guard (0...600).contains(keepSearch) else {
+            throw DecodingError.dataCorruptedError(forKey: .keepSearch, in: values,
+                                                   debugDescription: "The palette keeps the last search for 0 to 600 seconds.")
+        }
+        webSearch = try values.decodeIfPresent(WebSearch.self, forKey: .webSearch) ?? .google
         clipboard = try values.decodeIfPresent(ClipboardHistoryConfiguration.self, forKey: .clipboard) ?? ClipboardHistoryConfiguration()
+        commands = try values.decodeIfPresent([PaletteCommandConfiguration].self, forKey: .commands) ?? []
+        var titles = Set<String>()
+        for command in commands where !titles.insert(command.title).inserted {
+            throw DecodingError.dataCorruptedError(forKey: .commands, in: values,
+                debugDescription: "Duplicate palette command: \(command.title). Each command needs its own title.")
+        }
+        snippets = try values.decodeIfPresent([PaletteSnippetConfiguration].self, forKey: .snippets) ?? []
+        var names = Set<String>()
+        for snippet in snippets where !names.insert(snippet.name).inserted {
+            throw DecodingError.dataCorruptedError(forKey: .snippets, in: values,
+                debugDescription: "Duplicate snippet: \(snippet.name). Each snippet needs its own name.")
+        }
+        expandSnippets = try values.decodeIfPresent(Bool.self, forKey: .expandSnippets) ?? false
+        aliases = try values.decodeIfPresent([String: String].self, forKey: .aliases) ?? [:]
+        if aliases.keys.contains(where: { $0.isEmpty || $0.contains(where: \.isWhitespace) }) {
+            throw DecodingError.dataCorruptedError(forKey: .aliases, in: values, debugDescription: "An alias is one word, such as vs.")
+        }
+        favorites = try values.decodeIfPresent([String].self, forKey: .favorites) ?? []
+        hotkeys = try (values.decodeIfPresent([String: String].self, forKey: .hotkeys) ?? [:]).mapValues { text in
+            guard let shortcut = HotKeyShortcut(text) else {
+                throw DecodingError.dataCorruptedError(forKey: .hotkeys, in: values,
+                    debugDescription: "A hotkey is modifiers and a key joined with +, such as cmd+shift+space or ctrl+opt+p.")
+            }
+            return shortcut
+        }
     }
 
     /// The clipboard history's double press while it's on, unless the palette's own uses the same key, which then opens
@@ -49,8 +124,87 @@ struct CommandPaletteConfiguration: Decodable, Equatable, Sendable {
     }
 }
 
+/// One of `commandPalette.commands`: it runs a shell `command`, opens a `url`, or opens the file, folder or app at
+/// `open`. `{query}` in it asks for text before it runs, and `{selection}` stands for what's selected in the app in front.
+/// A `fallback` is offered below the results of any search, which it then runs with.
+struct PaletteCommandConfiguration: Decodable, Equatable, Sendable {
+    var title: String
+    var command: String?
+    var url: String?
+    var open: String?
+    var symbol: String?
+    var keywords: [String] = []
+    var fallback = false
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case title, command, url, open, symbol, keywords, fallback
+    }
+
+    init(title: String, command: String? = nil, url: String? = nil, open: String? = nil) {
+        self.title = title
+        self.command = command
+        self.url = url
+        self.open = open
+    }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        title = try values.decode(String.self, forKey: .title)
+        command = try values.decodeIfPresent(String.self, forKey: .command)
+        url = try values.decodeIfPresent(String.self, forKey: .url)
+        open = try values.decodeIfPresent(String.self, forKey: .open)
+        symbol = try values.decodeIfPresent(String.self, forKey: .symbol)
+        keywords = try values.decodeIfPresent([String].self, forKey: .keywords) ?? []
+        fallback = try values.decodeIfPresent(Bool.self, forKey: .fallback) ?? false
+        guard !title.trimmingCharacters(in: .whitespaces).isEmpty else {
+            throw DecodingError.dataCorruptedError(forKey: .title, in: values, debugDescription: "A palette command needs a title.")
+        }
+        guard [command, url, open].compactMap({ $0 }).count == 1 else {
+            throw DecodingError.dataCorruptedError(forKey: .command, in: values,
+                debugDescription: "A palette command runs a command, opens a url or opens a path, one of the three.")
+        }
+    }
+
+    /// Its id among the palette's commands, which aliases, favorites and hotkeys name.
+    var id: String { "script:\(title)" }
+}
+
+/// One of `commandPalette.snippets`: text the palette pastes, found by its `name`, and in place of its `keyword` as it's
+/// typed when `expandSnippets` is on. `{date}`, `{time}`, `{datetime}`, `{clipboard}` and `{cursor}` in it are filled in as
+/// it's pasted.
+struct PaletteSnippetConfiguration: Decodable, Equatable, Sendable {
+    var name: String
+    var text: String
+    var keyword: String?
+
+    enum CodingKeys: String, CodingKey, CaseIterable {
+        case name, text, keyword
+    }
+
+    init(name: String, text: String, keyword: String? = nil) {
+        self.name = name
+        self.text = text
+        self.keyword = keyword
+    }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        name = try values.decode(String.self, forKey: .name)
+        text = try values.decode(String.self, forKey: .text)
+        keyword = try values.decodeIfPresent(String.self, forKey: .keyword)
+        if let keyword, keyword.isEmpty || keyword.contains(where: \.isWhitespace) {
+            throw DecodingError.dataCorruptedError(forKey: .keyword, in: values, debugDescription: "A snippet's keyword is one word, such as ;addr.")
+        }
+    }
+
+    var id: String { "snippet:\(name)" }
+}
+
 /// `commandPalette.clipboard`: the clipboard history, which the palette lists from its own shortcut or double press. It
-/// keeps text and images, in memory, for `hours`, and leaves out what `ignoreApps` copy, besides the password managers.
+/// keeps text and images for `hours`, in memory unless `persist` keeps it on disk across restarts and locks, and leaves
+/// out what `ignoreApps` copy, besides the password managers.
 struct ClipboardHistoryConfiguration: Decodable, Equatable, Sendable {
     var enabled = false
     var hotkey: HotKeyShortcut?
@@ -59,9 +213,10 @@ struct ClipboardHistoryConfiguration: Decodable, Equatable, Sendable {
     var hours = 24
     /// Bundle identifiers of apps whose copies it leaves out.
     var ignoreApps: [String] = []
+    var persist = false
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case enabled, hotkey, doublePress, limit, hours, ignoreApps
+        case enabled, hotkey, doublePress, limit, hours, ignoreApps, persist
     }
 
     init(enabled: Bool = false) {
@@ -83,6 +238,7 @@ struct ClipboardHistoryConfiguration: Decodable, Equatable, Sendable {
             throw DecodingError.dataCorruptedError(forKey: .hours, in: values, debugDescription: "The clipboard history keeps copies 1 to 168 hours.")
         }
         ignoreApps = try values.decodeIfPresent([String].self, forKey: .ignoreApps) ?? []
+        persist = try values.decodeIfPresent(Bool.self, forKey: .persist) ?? false
     }
 }
 

@@ -6,7 +6,7 @@ import Foundation
 struct SceneFile: Decodable {
     enum Draw: String, Decodable, CaseIterable {
         case bar, editBar, popup, settings, uninstall, update, setup, accessibilityGuide, share, shareLink, sharePost, shareDock, barLinkReview,
-             palette, dropZone, shelf, shelfTab
+             palette, notes, dropZone, shelf, shelfTab
 
         /// Share My Bar, alone or with its bar link or Share card open, and the dock it shows while a post is open.
         static let shares: [Draw] = [.share, .shareLink, .sharePost, .shareDock]
@@ -83,6 +83,8 @@ struct SceneFile: Decodable {
     var agents: [Agent] = []
     /// What the command palette lists and what's typed in it, for `palette`.
     var palette: Palette?
+    /// The texts of the floating notes, newest first, for `notes`, which shows the first.
+    var notes: [String] = []
     /// What a drag carries over the drop zone and what its shelf holds, for `dropZone`, `shelf` and `shelfTab`, or how far
     /// a drag is from the bar, for `bar`.
     var dropZone: DropZone?
@@ -134,7 +136,7 @@ struct SceneFile: Decodable {
     var height: Double?
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, agents, palette, dropZone, draw, widget, group, view, section, tab, package, uninstall,
+        case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, desktopShortcuts, activeApp, menu, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
              themeLink, barLink, untickedWidgets, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, appearances,
              accessibilityDisplay, wallpaper, width, height
     }
@@ -362,11 +364,29 @@ struct SceneFile: Decodable {
             var symbol: String?
             var enabled = true
             var on: Bool?
+            var fallback = false
+            var favorite = false
+            /// Run lately, so it's listed under Suggestions before anything's typed.
+            var suggested = false
+            var argument: String?
+            /// What's typed for its argument, which starts asking for it.
+            var input: String?
+            var actions: [Action] = []
+        }
+
+        struct Action: Equatable {
+            var title: String
+            var symbol: String
+            var shortcut: String?
         }
 
         var query = ""
         var clocks = false
         var commands: [Command] = []
+        /// Whether ⌘K's list of actions is open on the selected command.
+        var showsActions = false
+        /// What the agent asked answers, once its command's input is sent.
+        var reply: String?
     }
 
     /// A drag over the drop zone, the slot it's over or the target running, and the items on the shelf.
@@ -445,6 +465,10 @@ struct SceneFile: Decodable {
         draw = try values.decode(Draw.self, forKey: .draw)
         if palette != nil, draw != .palette {
             throw DecodingError.dataCorruptedError(forKey: .palette, in: values, debugDescription: "palette belongs to a palette scene.")
+        }
+        notes = try values.decodeIfPresent([String].self, forKey: .notes) ?? []
+        if !notes.isEmpty, draw != .notes {
+            throw DecodingError.dataCorruptedError(forKey: .notes, in: values, debugDescription: "notes belongs to a notes scene.")
         }
         if let dropZone, draw == .bar ? dropZone.approach == nil : !Draw.dropZones.contains(draw) || dropZone.approach != nil {
             throw DecodingError.dataCorruptedError(forKey: .dropZone, in: values, debugDescription:
@@ -619,7 +643,7 @@ extension SceneFile.Setup: Decodable {
 }
 
 extension SceneFile.Palette: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case query, clocks, commands }
+    enum CodingKeys: String, CodingKey, CaseIterable { case query, clocks, commands, showsActions, reply }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -627,6 +651,20 @@ extension SceneFile.Palette: Decodable {
         query = try values.decodeIfPresent(String.self, forKey: .query) ?? ""
         clocks = try values.decodeIfPresent(Bool.self, forKey: .clocks) ?? false
         commands = try values.decodeIfPresent([Command].self, forKey: .commands) ?? []
+        showsActions = try values.decodeIfPresent(Bool.self, forKey: .showsActions) ?? false
+        reply = try values.decodeIfPresent(String.self, forKey: .reply)
+    }
+}
+
+extension SceneFile.Palette.Action: Decodable {
+    enum CodingKeys: String, CodingKey, CaseIterable { case title, symbol, shortcut }
+
+    init(from decoder: Decoder) throws {
+        try decoder.rejectUnknownKeys(CodingKeys.self)
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        title = try values.decode(String.self, forKey: .title)
+        symbol = try values.decode(String.self, forKey: .symbol)
+        shortcut = try values.decodeIfPresent(String.self, forKey: .shortcut)
     }
 }
 
@@ -682,7 +720,7 @@ extension SceneFile.DropZone.Item: Decodable {
 }
 
 extension SceneFile.Palette.Command: Decodable {
-    enum CodingKeys: String, CodingKey, CaseIterable { case title, kind, path, subtitle, shortcut, symbol, enabled, on }
+    enum CodingKeys: String, CodingKey, CaseIterable { case title, kind, path, subtitle, shortcut, symbol, enabled, on, fallback, favorite, suggested, argument, input, actions }
 
     init(from decoder: Decoder) throws {
         try decoder.rejectUnknownKeys(CodingKeys.self)
@@ -701,6 +739,12 @@ extension SceneFile.Palette.Command: Decodable {
         symbol = try values.decodeIfPresent(String.self, forKey: .symbol)
         enabled = try values.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         on = try values.decodeIfPresent(Bool.self, forKey: .on)
+        fallback = try values.decodeIfPresent(Bool.self, forKey: .fallback) ?? false
+        favorite = try values.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
+        suggested = try values.decodeIfPresent(Bool.self, forKey: .suggested) ?? false
+        argument = try values.decodeIfPresent(String.self, forKey: .argument)
+        input = try values.decodeIfPresent(String.self, forKey: .input)
+        actions = try values.decodeIfPresent([SceneFile.Palette.Action].self, forKey: .actions) ?? []
     }
 }
 

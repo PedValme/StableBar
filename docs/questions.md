@@ -129,6 +129,8 @@ Builds you make yourself, and releases not signed with a Developer ID, don't upd
 
 Open **Settings → Help → Status**. It shows which widgets have a problem and what to do, such as allowing access or restarting a connection. **Crashes**, in its sidebar, lists the times StableBar quit unexpectedly in the last 30 days, and after a new crash the menu-bar icon's menu shows **StableBar Quit Unexpectedly…**.
 
+After a crash, or a force quit in Activity Monitor, StableBar opens again by itself, unless it had been open for less than a minute, so a crash at launch doesn't repeat. A small helper process, also named StableBar, waits for this. Quitting StableBar, or ending it with `kill`, leaves it closed.
+
 To report it, open **Settings → Help → Send feedback**, or choose **Send Feedback…** in the menu-bar icon's menu. Choose **Something's wrong** and answer its questions; StableBar adds a bug report with your versions, displays, configuration errors and recent crashes, without your configuration's values; widget errors show what your scripts printed, so read it first. Then send it:
 
 - **Open on GitHub…** fills in the issue form in your browser; nothing is sent until you submit it.
@@ -145,7 +147,7 @@ Your own scripts aren't in these numbers: each runs as its own program, and cost
 
 ## How do I uninstall StableBar?
 
-Use **Settings → General → Uninstall → Uninstall…**, which lists each step before it starts. It turns off the menu bar auto-hide that StableBar turned on, removes it from Open at login, resets its permissions, deletes its caches and preferences, and moves the app to the Trash.
+Use **Settings → General → Uninstall → Uninstall…**, which lists each step before it starts. It turns off the menu bar auto-hide that StableBar turned on, removes it from Open at login, resets its permissions, deletes its caches, its preferences and the clipboard history it saved, and moves the app to the Trash.
 
 Your `~/.config/stablebar` folder, with your configuration, scripts and packages, stays unless you check **Also move ~/.config/stablebar to the Trash**.
 

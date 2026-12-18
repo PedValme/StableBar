@@ -50,7 +50,8 @@ struct UninstallSnapshot: Equatable {
     }
 
     static func files(home: URL, bundleID: String) -> [URL] {
-        ["Library/Caches/\(bundleID)", "Library/Caches/\(bundleID).sparkle", "Library/Caches/StableBar", "Library/HTTPStorages/\(bundleID)"]
+        ["Library/Caches/\(bundleID)", "Library/Caches/\(bundleID).sparkle", "Library/Caches/StableBar", "Library/HTTPStorages/\(bundleID)",
+         "Library/Application Support/StableBar/Clipboard"]
             .map { home.appending(path: $0, directoryHint: .isDirectory) }
             .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
@@ -99,7 +100,7 @@ enum UninstallStep: Hashable {
         case let .agentHooks(installer): "Remove StableBar’s hooks from \(abbreviated(installer.file))"
         case let .configuration(url): "Move \(abbreviated(url)) to the Trash"
         case .permissions: "Reset StableBar’s permissions in Privacy & Security"
-        case .files: "Delete StableBar’s caches and preferences"
+        case .files: "Delete StableBar’s caches, preferences and saved clipboard history"
         case let .app(url): "Move \(abbreviated(url)) to the Trash"
         }
     }
@@ -204,8 +205,9 @@ enum Uninstall {
     }
 }
 
-/// Starts a process in a session of its own, reading and writing nothing, so it keeps running after StableBar quits.
-func spawnDetached(_ executable: String, arguments: [String]) throws {
+/// Starts a process in a session of its own, reading `input` or nothing and writing nothing, so it keeps running after
+/// StableBar quits.
+func spawnDetached(_ executable: String, arguments: [String], input: Int32? = nil) throws {
     var actions: posix_spawn_file_actions_t?
     var attributes: posix_spawnattr_t?
     posix_spawn_file_actions_init(&actions)
@@ -221,7 +223,11 @@ func spawnDetached(_ executable: String, arguments: [String]) throws {
     posix_spawnattr_setsigmask(&attributes, &signals)
     sigfillset(&signals)
     posix_spawnattr_setsigdefault(&attributes, &signals)
-    posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+    if let input {
+        posix_spawn_file_actions_adddup2(&actions, input, STDIN_FILENO)
+    } else {
+        posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0)
+    }
     posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0)
     posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0)
     let argv = ([executable] + arguments).map { strdup($0) } + [nil]

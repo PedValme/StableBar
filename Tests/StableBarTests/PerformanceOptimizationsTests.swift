@@ -743,11 +743,6 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
         withObservationTracking { _ = view.body } onChange: { invalidated() }
         palette.motion.hoverLight(normalizedX: 0.85)
         clock.advance(1.0 / 60)
-        palette.motion.selection.move(to: 6, rowCount: 50, userDriven: true)
-        clock.advance(1.0 / 60)
-        palette.motion.keyPulse(.nav)
-        palette.motion.keyPulse(.submit)
-        palette.motion.keyPulse(.escape)
         palette.motion.lift.to(1)
         palette.motion.refuse()
         clock.advance(1.0 / 60)
@@ -775,23 +770,12 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     let frame = CGRect(x: 400, y: 400, width: PaletteCardLayout.width, height: PaletteCardLayout.maxHeight)
 
     motion.show(cardFrame: frame, visible: screen)
-    clock.advance(1.0)
-    motion.selection.move(to: 0, rowCount: 10, userDriven: false)
-    motion.selection.move(to: 6, rowCount: 10, userDriven: true)
+    motion.setPressed(true, rowID: "menu:export")
     motion.hoverLight(normalizedX: 0.9)
-    motion.keyPulse(.escape)
     motion.refuse()
     motion.springHome(to: CGPoint(x: 436, y: 400), visible: screen)
 
-    var hidden = false
-    motion.onHidden = { hidden = true }
-    motion.hide(forCommand: false, snapshot: nil)
-    var steps = 0
-    while !hidden && steps < 200 {
-        clock.advance(1.0 / 60)
-        steps += 1
-    }
-    #expect(hidden)
+    motion.settleAtRest()
     #expect(!clock.isRunning, "palette left springs or timers active on SpringClock after hiding")
 }
 
@@ -879,6 +863,7 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
         ("abc", "xab yabc", FuzzyMatcher.Match(score: 26, indices: [5, 6, 7])),
         ("ns", "nightShift", FuzzyMatcher.Match(score: 31, indices: [0, 5])),
         ("lb", "Line\r\nBreak", FuzzyMatcher.Match(score: 30, indices: [0, 5])),
+        ("b", "Line\r\nBreak", FuzzyMatcher.Match(score: 17, indices: [5])),
         ("cafe", "Café au lait", FuzzyMatcher.Match(score: 53, indices: [0, 1, 2, 3])),
         ("ecole", "e\u{301}cole", FuzzyMatcher.Match(score: 63, indices: [0, 1, 2, 3, 4])),
         ("k", "\u{212A}elvin", FuzzyMatcher.Match(score: 31, indices: [0])),
@@ -940,7 +925,7 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     // Shrinking limit evicts the older failed image and prunes its ID immediately.
     var smaller = configuration
     smaller.limit = 1
-    history.configure(smaller)
+    history.configure(smaller, folder: ClipboardHistoryFolder(url: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)))
     #expect(history.failedThumbnails == [newerID])
 
     // Expiring the remaining failed image clears failedThumbnails completely.
@@ -1007,12 +992,43 @@ private final class BarLayoutCounter<Content: View>: NSHostingView<Content> {
     editor.insertText("safari", replacementRange: NSRange(location: NSNotFound, length: 0))
     try await awaitCondition { palette.machine.query == "safari" }
 
-    // Reopen mid-departure while the card is still mounted.
+    // Reopen right after closing.
     palette.close()
     clock.advance(0.02)
     palette.open()
     try await awaitCondition {
         panel.contentView?.layoutSubtreeIfNeeded()
         return panel.firstResponder is NSTextView
+    }
+}
+
+@Test @MainActor func movingTheSelectionPastTheLastVisibleRowScrollsTheList() async throws {
+    _ = NSApplication.shared
+    let defaults = UserDefaults(suiteName: "palette-scroll-\(UUID().uuidString)")!
+    let palette = CommandPalette(defaults: defaults, clock: SpringClock(manual: true))
+    palette.showSample((0..<40).map { PaletteCommand(id: "row\($0)", title: "Row \($0)", kind: .stableBar) }, query: "")
+
+    // A borderless window never becomes key, so it can't close a palette that another test opened.
+    let host = NSHostingView(rootView: CommandPaletteView(palette: palette, focusOnAppear: false, insetsForMotion: false))
+    let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -9000, y: -6000), size: CommandPalettePanel.size),
+                          styleMask: [.borderless], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.orderFrontRegardless()
+    defer { window.orderOut(nil) }
+    func scrollViews(in view: NSView) -> [NSScrollView] {
+        ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+    }
+    try await awaitCondition {
+        host.layoutSubtreeIfNeeded()
+        return !scrollViews(in: host).isEmpty
+    }
+    let list = try #require(scrollViews(in: host).first)
+    let top = list.contentView.bounds.origin.y
+
+    for _ in 0..<20 { palette.move(1) }
+    try await awaitCondition {
+        host.layoutSubtreeIfNeeded()
+        return list.contentView.bounds.origin.y != top
     }
 }

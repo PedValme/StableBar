@@ -26,6 +26,24 @@ struct StableBarApp {
                 let encoder = JSONEncoder()
                 encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
                 print(String(decoding: try encoder.encode(result), as: UTF8.self))
+            case let .importPalette(url, file, persist):
+                Task {
+                    do {
+                        let imported = try await PaletteImport.read(file)
+                        let request = RuntimeRequest(action: .importPalette, edits: [ConfigurationEdit(action: .commandPalette, properties: imported.properties)],
+                                                     persist: persist)
+                        let added = try RuntimeControl.send(request, url: url).decoded([String].self)
+                        print(added.isEmpty ? "Nothing new to import." : "Added:\n" + added.map { "  \($0)" }.joined(separator: "\n"))
+                        for warning in imported.unsupported {
+                            FileHandle.standardError.write(Data("Warning: \(warning), which the palette leaves as typed.\n".utf8))
+                        }
+                    } catch {
+                        FileHandle.standardError.write(Data("\(errorMessage(error))\n".utf8))
+                        exit(error is BarNotRunning ? 3 : 1)
+                    }
+                    exit(0)
+                }
+                dispatchMain()
             case let .packages(url, action, source):
                 let packages = WidgetPackageStore(directory: url.deletingLastPathComponent().appending(path: "packages"))
                 if action == "list" {
@@ -121,6 +139,13 @@ struct StableBarApp {
                 if brew == nil { NSApplication.shared.run() } else { dispatchMain() }
             case let .finishApplicationMove(plan, bar):
                 Task { exit(await ApplicationMoveRelaunch.finish(planURL: plan, parent: bar)) }
+                dispatchMain()
+            case let .relaunchAfterCrash(url):
+                guard CrashRelaunch.barEndedUnexpectedly() else { exit(0) }
+                Task {
+                    await CrashRelaunch.reopen(configuration: url)
+                    exit(0)
+                }
                 dispatchMain()
             case .version:
                 print("StableBar \(MacFacts.version)")
@@ -403,6 +428,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             QuitLog.quit(.controlTaken)
             return
         }
+        CrashRelaunch.start(configuration: store.configurationStore.sharedConfigurationURL)
         if Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") != nil {
             let update = AppUpdate()
             do {
@@ -744,11 +770,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         store.configurationStore.flushCustomization()
         DropShelfStore.shared.clear()
         QuitLog.recordQuit(pauses: store.widgetScripts.pauses, history: quitHistory)
-        if Autopilot.shared.stopBeforeQuitting(done: { sender.reply(toApplicationShouldTerminate: true) }) { return .terminateLater }
+        let reply: @MainActor () -> Void = { sender.reply(toApplicationShouldTerminate: true) }
+        let notesSaved: @MainActor () -> Void = { if !FloatingNotes.shared.finishSaving(done: reply) { reply() } }
+        let saved: @MainActor () -> Void = { if !ClipboardHistory.shared.finishSaving(done: notesSaved) { notesSaved() } }
+        if Autopilot.shared.stopBeforeQuitting(done: saved) { return .terminateLater }
+        if ClipboardHistory.shared.finishSaving(done: notesSaved) { return .terminateLater }
+        if FloatingNotes.shared.finishSaving(done: reply) { return .terminateLater }
         return .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        CrashRelaunch.quitting()
         store.update?.stop()
         editingKeyboard.stop()
         editingControls.close()

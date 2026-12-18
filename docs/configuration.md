@@ -65,7 +65,7 @@ Split a setup into JSON files and load them from the main configuration:
 }
 ```
 
-Include paths are relative to the file that names them; absolute paths and `~` also work. Includes can have their own includes. Files apply in listed order, followed by the containing file. Objects merge recursively, with later values winning. Arrays replace earlier arrays, except top-level `widgets`, which concatenate in order, `packages`, whose selections merge by package ID, `packageSources`, which merge by `id`, and `profiles`, which merge by name. Root package selections can disable or change versions inherited from includes. Modules can contain only a theme, templates, popups, environment variables, or overrides; they do not need widgets.
+Include paths are relative to the file that names them; absolute paths and `~` also work. Includes can have their own includes. Files apply in listed order, followed by the containing file. Objects merge recursively, with later values winning. Arrays replace earlier arrays, except top-level `widgets` and the command palette's `commands`, which concatenate in order, `packages`, whose selections merge by package ID, `packageSources`, which merge by `id`, and `profiles`, which merge by name. Root package selections can disable or change versions inherited from includes. Modules can contain only a theme, templates, popups, environment variables, or overrides; they do not need widgets.
 
 Define reusable widget properties in `templates`, then select one with `template`:
 
@@ -102,7 +102,7 @@ From another terminal, run `./dist/StableBar.app/Contents/MacOS/StableBar --trig
 
 ## Theme tokens and automatic profiles
 
-Define reusable JSON values in `tokens` and reference them with a whole string such as `"@token.accent"`. Values retain their type: a token can supply a number, boolean, array, object, or string. Tokens can reference other tokens; unknown names and cycles reject the change while the current configuration keeps running. StableBar also rejects references nested more than 64 levels deep, references whose expansion is too large, and references that need more tracking than StableBar allows. References are not interpolated inside shell commands or other strings.
+Define reusable JSON values in `tokens` and reference them with a whole string such as `"@token.accent"`. Values retain their type: a token can supply a number, boolean, array, object, or string. Lists that join across files, `widgets` and the [command palette](command-palette.md)'s `commands` and `snippets`, take tokens in their entries but not as a whole. Tokens can reference other tokens; unknown names and cycles reject the change while the current configuration keeps running. StableBar also rejects references nested more than 64 levels deep, references whose expansion is too large, and references that need more tracking than StableBar allows. References are not interpolated inside shell commands or other strings.
 
 ```json
 {

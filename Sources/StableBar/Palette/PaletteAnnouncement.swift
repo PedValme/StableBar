@@ -1,7 +1,7 @@
 import Foundation
 
-/// What VoiceOver says as the palette's selection moves, a notation chip changes, a switch flips or fails, or the
-/// results change, since keyboard focus stays in the search field.
+/// What VoiceOver says as the palette's selection moves, a notation chip changes, a switch flips or fails, ⌘K's actions
+/// open or their selection moves, or the results change, since keyboard focus stays in the search field.
 enum PaletteAnnouncement {
     typealias Machine = CommandPaletteStateMachine
 
@@ -11,18 +11,25 @@ enum PaletteAnnouncement {
         case .unit: "Convert"
         case .base: "Bases"
         case .color: "Color"
+        case .time: "Time"
+        case .date: "Date"
+        case .currency: "Currency"
         }
     }
 
     /// What changed between `before` and `after` that VoiceOver should say, or nil when nothing it follows did.
     static func change(from before: Machine, to after: Machine) -> String? {
-        guard after.mode == .open else { return nil }
+        guard after.mode == .open, after.reply == nil else { return nil }
         if let (id, message) = after.errors.first(where: { before.errors[$0.key] != $0.value }) {
             let title = after.commands.first { $0.id == id }?.title ?? "Switch"
             return "\(title), \(message)"
         }
         guard before.mode != .open || before.selection != after.selection || before.chip != after.chip
-            || before.selected?.isOn != after.selected?.isOn || before.scope != after.scope else { return nil }
+            || before.selected?.isOn != after.selected?.isOn || before.scope != after.scope
+            || before.actionSelection != after.actionSelection else { return nil }
+        if let action = after.actionSelection {
+            return "Actions, \(after.actions[action].title), \(action + 1) of \(after.actions.count)"
+        }
         return focus(after)
     }
 
