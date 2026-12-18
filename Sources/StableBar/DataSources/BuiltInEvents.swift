@@ -19,7 +19,7 @@ enum BuiltInEvent: String, CaseIterable, Sendable {
         case .inputSourceChange: "The keyboard input source changes"
         case .microphoneChange: "The default input device's volume or mute state changes, or an app starts or stops recording from it"
         case .inputDeviceChange: "The default input device changes"
-        case .privacyChange: "An app starts or stops using the microphone or a camera, or the microphone's mute state changes"
+        case .privacyChange: "An app starts or stops using a microphone or a camera, or the default input device's mute state changes while no app records from another input device"
         case .wifiChange: "Wi-Fi turns on or off, or joins or leaves a network"
         }
     }
