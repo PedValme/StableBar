@@ -1100,7 +1100,7 @@ private func audio(_ volume: Double?, muted: Bool = false, device: String = "Spe
 }
 
 @Test func theMicrophoneIsInUseWhileAnAppRecordsFromAnyInputDevice() {
-    func use(_ recording: [[AudioDeviceID]], defaultMuted: Bool? = true) -> (inUse: Bool, fromDefault: Bool, shownMuted: Bool?) {
+    func use(_ recording: [[AudioDeviceID]?], defaultMuted: Bool? = true) -> (inUse: Bool, fromDefault: Bool, shownMuted: Bool?) {
         let use = AudioMonitor.inputUse(recording: recording, defaultDevice: 9, defaultMuted: defaultMuted)
         #expect(use.muted == defaultMuted, "The default device's own mute state, for the HUD's Mute button")
         return (use.anyDevice, use.defaultDevice, use.shownMuted)
@@ -1112,7 +1112,11 @@ private func audio(_ volume: Double?, muted: Bool = false, device: String = "Spe
     #expect(use([[42]]) == (true, false, false), "Muting the default device doesn't silence an app recording from another")
     #expect(use([[9], [42]]) == (true, true, false))
     #expect(use([[9, 42]]) == (true, true, false))
-    #expect(use([[]]) == (true, false, false), "An app that records from devices it doesn't list")
+    #expect(use([[]]) == (false, false, true), "Siri listening to the speakers lists no input device, and macOS shows no indicator for it")
+    #expect(use([[], [9]]) == (true, true, true))
+    #expect(use([[], [42]]) == (true, false, false))
+    #expect(use([nil]) == (true, false, false), "An app whose input devices can't be read counts, as recording from another device")
+    #expect(use([nil, [9]]) == (true, true, false))
     let withoutDefault = AudioMonitor.inputUse(recording: [[42]], defaultDevice: AudioObjectID(kAudioObjectUnknown), defaultMuted: nil)
     #expect(withoutDefault == AudioMonitor.InputUse(defaultDevice: false, anyDevice: true, muted: nil, elsewhere: true))
     #expect(withoutDefault.shownMuted == false, "Without a default input device")

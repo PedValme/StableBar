@@ -106,10 +106,13 @@ final class AudioMonitor: ChangeMonitor, @unchecked Sendable {
         return Self.inputUse(recording: Array(Self.recordingInputs()), defaultDevice: device, defaultMuted: muted)
     }
 
-    /// `recording` holds the input devices of each app that records.
-    static func inputUse(recording: [[AudioDeviceID]], defaultDevice: AudioDeviceID, defaultMuted: Bool?) -> InputUse {
-        InputUse(defaultDevice: recording.contains { $0.contains(defaultDevice) }, anyDevice: !recording.isEmpty, muted: defaultMuted,
-                 elsewhere: recording.contains { devices in devices.isEmpty || devices.contains { $0 != defaultDevice } })
+    /// `recording` holds the input devices of each app that records, nil when CoreAudio can't read them, which counts as
+    /// recording from another device. An app that lists none doesn't count: Siri's `corespeechd` records that way from
+    /// the speakers while they play, and macOS shows no indicator for it.
+    static func inputUse(recording: [[AudioDeviceID]?], defaultDevice: AudioDeviceID, defaultMuted: Bool?) -> InputUse {
+        let recording = recording.filter { $0?.isEmpty != true }
+        return InputUse(defaultDevice: recording.contains { $0?.contains(defaultDevice) == true }, anyDevice: !recording.isEmpty,
+                        muted: defaultMuted, elsewhere: recording.contains { devices in devices?.contains { $0 != defaultDevice } ?? true })
     }
 
     /// Reads only the default device's mute state without enumerating processes or devices.
@@ -198,16 +201,17 @@ final class AudioMonitor: ChangeMonitor, @unchecked Sendable {
     /// Whether any process records from `device`, or before macOS 14.2 whether any uses it at all.
     private func isRecording(from device: AudioDeviceID) -> Bool {
         guard readsProcesses else { return Self.flag(of: device, at: Self.runningAddress) }
-        return Self.recordingInputs().contains { $0.contains(device) }
+        return Self.recordingInputs().contains { $0?.contains(device) == true }
     }
 
-    /// The input devices of each process that records, from macOS 14.2, read one process at a time so a search can stop
-    /// at the first match. StableBar's own listening, for the contextual HUD's microphone meter, doesn't count.
-    private static func recordingInputs() -> some Sequence<[AudioDeviceID]> {
+    /// The input devices of each process that records, nil when CoreAudio can't read them, from macOS 14.2, read one
+    /// process at a time so a search can stop at the first match. StableBar's own listening, for the contextual HUD's
+    /// microphone meter, doesn't count.
+    private static func recordingInputs() -> some Sequence<[AudioDeviceID]?> {
         let own = ProcessInfo.processInfo.processIdentifier
-        return objects(of: AudioObjectID(kAudioObjectSystemObject), at: processListAddress).lazy.compactMap { process in
-            flag(of: process, at: recordingAddress) && pid(of: process) != own ? objects(of: process, at: inputDevicesAddress) : nil
-        }
+        return objects(of: AudioObjectID(kAudioObjectSystemObject), at: processListAddress).lazy
+            .filter { flag(of: $0, at: recordingAddress) && pid(of: $0) != own }
+            .map { readObjects(of: $0, at: inputDevicesAddress) }
     }
 
     private static let pidAddress = AudioObjectPropertyAddress(mSelector: kAudioProcessPropertyPID, mScope: kAudioObjectPropertyScopeGlobal,
@@ -418,11 +422,16 @@ final class AudioMonitor: ChangeMonitor, @unchecked Sendable {
 
     /// The objects that `object` lists at `address`, none when it can't tell.
     static func objects(of object: AudioObjectID, at address: AudioObjectPropertyAddress) -> [AudioObjectID] {
+        readObjects(of: object, at: address) ?? []
+    }
+
+    /// The objects that `object` lists at `address`, nil when CoreAudio can't read them.
+    private static func readObjects(of object: AudioObjectID, at address: AudioObjectPropertyAddress) -> [AudioObjectID]? {
         var address = address
         var size: UInt32 = 0
-        guard AudioObjectGetPropertyDataSize(object, &address, 0, nil, &size) == noErr else { return [] }
+        guard AudioObjectGetPropertyDataSize(object, &address, 0, nil, &size) == noErr else { return nil }
         var objects = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
-        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &objects) == noErr else { return [] }
+        guard AudioObjectGetPropertyData(object, &address, 0, nil, &size, &objects) == noErr else { return nil }
         return Array(objects.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
     }
 
