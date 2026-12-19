@@ -165,14 +165,10 @@ struct ScreensSettings<Preview: View>: View {
                                 }
                             }
                             VStack(alignment: .leading, spacing: 12) {
-                                if kinds.count > 1 {
-                                    HStack(spacing: 12) {
-                                        ForEach(kinds, id: \.self) { kind in
-                                            ScreenThumbnail(store: editor.store, kind: kind, selected: kind == screen) { editor.barScreen = kind }
-                                        }
+                                HStack(spacing: 12) {
+                                    ForEach(kinds, id: \.self) { kind in
+                                        ScreenThumbnail(store: editor.store, kind: kind, selected: kind == screen) { editor.barScreen = kind }
                                     }
-                                } else {
-                                    Label(screen.screenTitle, systemImage: screen.symbol).fontWeight(.medium)
                                 }
                                 preview.allowsHitTesting(false)
                             }

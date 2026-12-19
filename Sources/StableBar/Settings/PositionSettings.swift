@@ -33,6 +33,7 @@ struct PositionSettings<Global: View>: View {
                     if screen == nil { bar.autoHideStableBar() }
                     bar.showOnFullScreen()
                 }
+                .id(SettingsSearchResult.barVisibility.id)
             }
         }
     }

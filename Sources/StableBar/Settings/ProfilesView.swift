@@ -27,17 +27,21 @@ struct ProfilesView: View {
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            list
-                .frame(width: 256)
-                .background(SettingsPalette.sidebar)
+        VStack(spacing: 0) {
+            SettingsPageHeader(CustomizationSection.profiles.rawValue)
             Divider()
-            if let selected {
-                detail(selected)
-            } else {
-                ContentUnavailableView("No profiles", systemImage: "switch.2",
-                                       description: Text("Add a profile to change your bar in some situations."))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            HStack(spacing: 0) {
+                list
+                    .frame(width: 256)
+                    .background(SettingsPalette.sidebar)
+                Divider()
+                if let selected {
+                    detail(selected)
+                } else {
+                    ContentUnavailableView("No profiles", systemImage: "switch.2",
+                                           description: Text("Add a profile to change your bar in some situations."))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
         .environment(\.openURL, OpenURLAction { url in

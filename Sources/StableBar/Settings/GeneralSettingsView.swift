@@ -81,7 +81,7 @@ struct GeneralSettingsView: View {
     }
 
     private var position: some View {
-        let bar = self.bar
+        let bar = editor.fields(["bar"], on: nil, values: editor.values("bar", on: nil))
         return PositionSettings(editor: editor, screen: $positionScreen) {
             SettingsGroup("Bar visibility") {
                 bar.autoHideStableBar()

@@ -389,6 +389,7 @@ final class ConfigurationEditor {
             showWidget(clock.id)
             return
         }
+        if [.menuBar, .windows].contains(result) { endProfileEditing() }
         searchTarget = result == .clockFormat ? SettingsSearchResult.addWidget.id : result.id
         section = result.section
     }

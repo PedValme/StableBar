@@ -91,6 +91,10 @@ extension KeyWindowTests {
     editor.showSetting(try #require(SettingsSearchResult.results(for: "status").first))
     #expect(editor.searchTarget == SettingsSearchResult.status.id)
     #expect(editor.editingProfile == nil)
+    editor.editBar(for: "work")
+    editor.showSetting(.windows)
+    #expect(editor.section == .position)
+    #expect(editor.editingProfile == nil)
 }
 
 @Test @MainActor func closingSettingsLetsItsViewsGoAndReopensWhereItWas() async throws {

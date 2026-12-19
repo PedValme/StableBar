@@ -313,6 +313,13 @@ struct PackagesView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 12)], spacing: 12) {
                         ForEach(items, id: \.id) { row($0) }
                     }
+                    ForEach(items, id: \.id) { item in
+                        if case let .theme(choice) = item, let error = gallery.error(for: choice.key) {
+                            Label("\(choice.title): \(error)", systemImage: "exclamationmark.triangle.fill")
+                                .font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                    }
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
