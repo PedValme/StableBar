@@ -1102,10 +1102,11 @@ func popupDrawsItsOwnShadowInAWindowBehindIt(shadowColor: String?) async throws 
     let store = BarStore(configurationURL: directory.appending(path: "config.json"), registry: registry, popup: popup,
                          themesDirectory: repository.appending(path: "Resources/themes"))
     let executable = directory.appending(path: "aerospace-fixture")
+    // A subscription that ends reconnects and sends "main" again, so it outlives the test on a busy runner.
     let script = #"""
     #!/bin/sh
     case "$1" in
-      subscribe) printf '%s\n' '{"_event":"mode-changed","mode":"main"}'; exec /bin/sleep 60 ;;
+      subscribe) printf '%s\n' '{"_event":"mode-changed","mode":"main"}'; exec /bin/sleep 3600 ;;
       list-workspaces) printf '%s\n' '[{"workspace":"1","workspace-is-focused":true,"workspace-is-visible":true,"monitor-appkit-nsscreen-screens-id":1},{"workspace":"2","workspace-is-focused":false,"workspace-is-visible":false,"monitor-appkit-nsscreen-screens-id":1},{"workspace":"3","workspace-is-focused":false,"workspace-is-visible":true,"monitor-appkit-nsscreen-screens-id":2}]' ;;
       list-windows) printf '%s\n' '[{"workspace":"1","app-name":"Finder","app-bundle-id":"com.apple.finder","window-id":1,"window-title":"Window 1"},{"workspace":"1","app-name":"Terminal","app-bundle-id":"com.apple.Terminal","window-id":2,"window-title":"Window 2"},{"workspace":"3","app-name":"Finder","app-bundle-id":"com.apple.finder","window-id":3,"window-title":"Window 3"}]' ;;
     esac
@@ -1116,9 +1117,8 @@ func popupDrawsItsOwnShadowInAWindowBehindIt(shadowColor: String?) async throws 
     store.appWatcher.activeApp = nil
     store.configurationStore.reloadConfiguration()
     defer { store.stop() }
-    for _ in 0..<100 {
-        if store.widgetScripts.scripts["music"]?.output.fields?["track"] != nil && store.workspaceStore.mode == "main" { break }
-        try await Task.sleep(for: .milliseconds(10))
+    try await awaitCondition {
+        store.widgetScripts.scripts["music"]?.output.fields?["track"] != nil && store.workspaceStore.mode == "main"
     }
     #expect(store.configurationError == nil)
     let configuration = try #require(store.configuration)
@@ -1162,10 +1162,7 @@ func popupDrawsItsOwnShadowInAWindowBehindIt(shadowColor: String?) async throws 
         store.workspaceStore.acceptMode("main")
     }
     store.workspaceStore.acceptMode("tailing")
-    for _ in 0..<100 {
-        if store.barPresentation.presentations["mode"]?.hidden == false { break }
-        try await Task.sleep(for: .milliseconds(10))
-    }
+    try await awaitCondition { store.barPresentation.presentations["mode"]?.hidden == false }
     await laptop.settle()
     _ = try laptop.bitmap(name: "tonhalle-dark-1512-command")
     _ = try external.bitmap(name: "tonhalle-dark-2560-command")
