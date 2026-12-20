@@ -73,7 +73,7 @@ struct QuickTogglesDetails: View {
             toggles.reconcileBluetooth(from: output)
         }
         .onDisappear {
-            toggles.clearBluetoothFailure()
+            toggles.closeBluetoothDevices()
         }
         .onChange(of: toggles.bluetoothAccess) { _, access in
             if access == .denied { explainsBluetooth = true }

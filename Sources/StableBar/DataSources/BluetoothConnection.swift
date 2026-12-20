@@ -41,8 +41,10 @@ struct BluetoothDevice: Equatable, Sendable, Identifiable {
     }
 
     /// Combines paired devices from `IOBluetoothDevice` (when authorized) with the `bluetooth` provider's readings,
-    /// keeping connected devices first and ordering each group by most recently used.
-    static func merged(paired: [BluetoothDevice]?, provider: [BluetoothDevice], recentOrder: [String: Double]) -> [BluetoothDevice] {
+    /// keeping connected devices first and ordering each group by most recently used. A device is connected when either
+    /// source says so, unless `settled` holds the state StableBar just set for it.
+    static func merged(paired: [BluetoothDevice]?, provider: [BluetoothDevice], recentOrder: [String: Double],
+                       settled: [String: Bool] = [:]) -> [BluetoothDevice] {
         var result: [BluetoothDevice]
         if let paired {
             var providerByID: [String: BluetoothDevice] = [:]
@@ -53,7 +55,9 @@ struct BluetoothDevice: Equatable, Sendable, Identifiable {
                 }
             }
             var matchedProviderIDs: Set<String> = []
-            result = paired.map { device in
+            // `pairedDevices()` can return the same device twice.
+            var seen: Set<String> = []
+            result = paired.filter { seen.insert($0.id).inserted }.map { device in
                 guard let info = providerByID[device.id] else { return device }
                 matchedProviderIDs.insert(info.id)
                 return enriched(device, with: info)
@@ -80,6 +84,9 @@ struct BluetoothDevice: Equatable, Sendable, Identifiable {
             }
             result = order.compactMap { byID[$0] }
         }
+        if !settled.isEmpty {
+            result = result.map { device in settled[device.id].map(device.withConnected) ?? device }
+        }
 
         return result.sorted { first, second in
             if first.connected != second.connected { return first.connected }
@@ -99,7 +106,9 @@ struct BluetoothDevice: Equatable, Sendable, Identifiable {
 
     private static func enriched(_ device: BluetoothDevice, with info: BluetoothDevice) -> BluetoothDevice {
         let icon = info.icon != genericIcon ? info.icon : device.icon
-        let connected = device.connected
+        // Once a process has called `pairedDevices()`, `isConnected()` can say false for a connected headset;
+        // `system_profiler` reads in a fresh process (#1136).
+        let connected = device.connected || info.connected
         return BluetoothDevice(
             id: device.id,
             address: device.address ?? info.address,
@@ -142,7 +151,11 @@ struct BluetoothConnection: StateMachine, Equatable {
         case failed(operation: UInt64, id: String, message: String)
         case denied(operation: UInt64)
         case reconcile([BluetoothDevice])
-        case clearFailure
+        /// The `bluetooth` provider's devices changed.
+        case providerRead([BluetoothDevice])
+        case holdExpired(operation: UInt64, id: String)
+        /// The popup closed.
+        case closed
         case cleared
     }
 
@@ -151,6 +164,8 @@ struct BluetoothConnection: StateMachine, Equatable {
         case disconnect(operation: UInt64, id: String, address: String, name: String)
         case applySuccess(id: String, connected: Bool)
         case refreshPaired
+        /// Sends `.holdExpired` once the provider has had time to read the device again.
+        case expireHold(operation: UInt64, id: String)
     }
 
     private(set) var mode = Mode.idle
@@ -159,8 +174,30 @@ struct BluetoothConnection: StateMachine, Equatable {
     /// Tracks the in-flight worker past `.cleared` so power-off never allows overlapping native calls.
     private var runningOperation: UInt64?
     private var runningDeviceID: String?
+    /// The state a device was just connected or disconnected to, by the operation that did it.
+    private struct Hold: Equatable {
+        let operation: UInt64
+        let connected: Bool
+    }
+    /// A provider reading that started before a change still shows the old state, so the new one holds until a
+    /// reading agrees or it expires, even across a closed popup.
+    private var holds: [String: Hold] = [:]
 
     var isBusy: Bool { runningOperation != nil }
+    var settled: [String: Bool] { holds.mapValues(\.connected) }
+
+    static func failureMessage(_ action: Action, name: String) -> String {
+        switch action {
+        case .connect: "Couldn’t connect to \(name). Make sure it’s turned on and in range."
+        case .disconnect: "Couldn’t disconnect \(name)."
+        }
+    }
+
+    /// Whether a fresh `bluetooth` provider reading shows the device in the requested state, or doesn't list it at all.
+    static func reading(_ devices: [BluetoothDevice], confirms connected: Bool, for id: String) -> Bool {
+        let rows = devices.filter { $0.id == id }
+        return rows.isEmpty || rows.contains { $0.connected == connected }
+    }
 
     mutating func handle(_ event: Event) -> [Effect] {
         switch event {
@@ -187,7 +224,8 @@ struct BluetoothConnection: StateMachine, Equatable {
             guard activeOperation == operation, case let .pending(pendingID, _, _) = mode, pendingID == id else { return [] }
             activeOperation = nil
             mode = .idle
-            return [.applySuccess(id: id, connected: connected)]
+            holds[id] = Hold(operation: operation, connected: connected)
+            return [.applySuccess(id: id, connected: connected), .expireHold(operation: operation, id: id)]
         case let .failed(operation, id, message):
             if runningOperation == operation, runningDeviceID == id {
                 runningOperation = nil
@@ -215,12 +253,21 @@ struct BluetoothConnection: StateMachine, Equatable {
             }
             mode = .idle
             return []
-        case .clearFailure:
+        case let .providerRead(devices):
+            for (id, hold) in holds where Self.reading(devices, confirms: hold.connected, for: id) {
+                holds[id] = nil
+            }
+            return []
+        case let .holdExpired(operation, id):
+            if holds[id]?.operation == operation { holds[id] = nil }
+            return []
+        case .closed:
             if case .failed = mode { mode = .idle }
             return []
         case .cleared:
             activeOperation = nil
             mode = .idle
+            holds = [:]
             return []
         }
     }

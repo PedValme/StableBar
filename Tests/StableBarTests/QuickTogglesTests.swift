@@ -662,19 +662,22 @@ private func growingDetails() -> DetailsGrowthState {
     #expect(machine.mode == .idle && !machine.isBusy)
     #expect(machine.handle(.toggle(noAddress)).isEmpty)
     #expect(machine.mode == .failed(id: "Legacy", action: .disconnect, message: "This device has no Bluetooth address."))
-    #expect(machine.handle(.clearFailure).isEmpty)
+    #expect(machine.handle(.closed).isEmpty)
     #expect(machine.mode == .idle)
 
     #expect(machine.handle(.toggle(headset)) == [.connect(operation: 1, id: headset.id, address: "BC:87:FA:48:4A:AE", name: "Dark Star")])
     #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect) && machine.isBusy)
     #expect(machine.handle(.toggle(mouse)).isEmpty)
-    #expect(machine.handle(.clearFailure).isEmpty)
+    #expect(machine.handle(.closed).isEmpty)
     #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect))
     #expect(machine.handle(.succeeded(operation: 99, id: headset.id, connected: true)).isEmpty)
     #expect(machine.handle(.succeeded(operation: 1, id: mouse.id, connected: false)).isEmpty)
     #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect) && machine.isBusy)
-    #expect(machine.handle(.succeeded(operation: 1, id: headset.id, connected: true)) == [.applySuccess(id: headset.id, connected: true)])
+    #expect(machine.handle(.succeeded(operation: 1, id: headset.id, connected: true))
+        == [.applySuccess(id: headset.id, connected: true), .expireHold(operation: 1, id: headset.id)])
     #expect(machine.mode == .idle && !machine.isBusy)
+    #expect(machine.handle(.closed).isEmpty)
+    #expect(machine.settled == [headset.id: true])
 
     // A failed connect clears once a refreshed list shows the device connected, not while still disconnected.
     #expect(machine.handle(.toggle(headset)) == [.connect(operation: 2, id: headset.id, address: "BC:87:FA:48:4A:AE", name: "Dark Star")])
@@ -715,6 +718,121 @@ private func growingDetails() -> DetailsGrowthState {
     #expect(machine.mode == .pending(id: headset.id, name: "Dark Star", action: .connect) && machine.isBusy)
     #expect(machine.handle(.denied(operation: 5)).isEmpty)
     #expect(machine.mode == .idle && !machine.isBusy)
+}
+
+@Test func bluetoothConnectionHoldsWhatItSetUntilAProviderReadingAgrees() {
+    let mouse = BluetoothDevice(id: "ED:1A:8E:22:B1:72", address: "ED:1A:8E:22:B1:72", name: "MX Vertical",
+                                icon: "computermouse", connected: true, battery: "100%", batteryDetail: "100%", level: 100, lastUsed: 20)
+    let headset = BluetoothDevice(id: "BC:87:FA:48:4A:AE", address: "BC:87:FA:48:4A:AE", name: "Dark Star",
+                                  icon: "headphones", connected: true, battery: "40%", batteryDetail: "40%", level: 40, lastUsed: 10)
+    var machine = BluetoothConnection()
+
+    #expect(machine.handle(.toggle(mouse)) == [.disconnect(operation: 1, id: mouse.id, address: "ED:1A:8E:22:B1:72", name: "MX Vertical")])
+    #expect(machine.handle(.succeeded(operation: 1, id: mouse.id, connected: false))
+        == [.applySuccess(id: mouse.id, connected: false), .expireHold(operation: 1, id: mouse.id)])
+    #expect(machine.settled == [mouse.id: false])
+    // A reading that started before the disconnect still lists the mouse: the hold stays.
+    #expect(machine.handle(.providerRead([mouse, headset])).isEmpty)
+    #expect(machine.settled == [mouse.id: false])
+    #expect(machine.handle(.providerRead([mouse.withConnected(false), headset])).isEmpty)
+    #expect(machine.settled.isEmpty)
+    #expect(machine.handle(.holdExpired(operation: 1, id: mouse.id)).isEmpty)
+    #expect(machine.mode == .idle && machine.settled.isEmpty)
+
+    // A reading without the device has nothing to contradict.
+    _ = machine.handle(.toggle(headset))
+    _ = machine.handle(.succeeded(operation: 2, id: headset.id, connected: false))
+    #expect(machine.handle(.providerRead([mouse])).isEmpty)
+    #expect(machine.settled.isEmpty)
+
+    // A hold that no reading agrees with ends when it expires, and only its own operation can expire it. Closing the
+    // popup keeps it, so reopening before a fresh reading still shows what was set.
+    _ = machine.handle(.toggle(mouse.withConnected(false)))
+    _ = machine.handle(.succeeded(operation: 3, id: mouse.id, connected: true))
+    #expect(machine.handle(.providerRead([mouse.withConnected(false)])).isEmpty)
+    #expect(machine.handle(.closed).isEmpty)
+    #expect(machine.settled == [mouse.id: true])
+    #expect(machine.handle(.holdExpired(operation: 2, id: mouse.id)).isEmpty)
+    #expect(machine.settled == [mouse.id: true])
+    #expect(machine.handle(.holdExpired(operation: 3, id: mouse.id)).isEmpty)
+    #expect(machine.settled.isEmpty && machine.mode == .idle)
+
+    // Turning Bluetooth off drops every hold.
+    _ = machine.handle(.toggle(headset))
+    _ = machine.handle(.succeeded(operation: 4, id: headset.id, connected: false))
+    #expect(machine.settled == [headset.id: false])
+    #expect(machine.handle(.cleared).isEmpty)
+    #expect(machine.settled.isEmpty)
+}
+
+@Test func bluetoothReadingConfirmsAChangeOnlyWhenItListsTheDeviceThatWay() {
+    let headset = BluetoothDevice(id: "BC:87:FA:48:4A:AE", address: "BC:87:FA:48:4A:AE", name: "Dark Star",
+                                  icon: "headphones", connected: true, battery: "40%", batteryDetail: "40%", level: 40, lastUsed: nil)
+    let mouse = BluetoothDevice(id: "ED:1A:8E:22:B1:72", address: "ED:1A:8E:22:B1:72", name: "MX Vertical",
+                                icon: "computermouse", connected: true, battery: "", batteryDetail: "", level: nil, lastUsed: nil)
+    #expect(BluetoothConnection.reading([headset, mouse], confirms: true, for: headset.id))
+    #expect(!BluetoothConnection.reading([headset, mouse], confirms: false, for: headset.id))
+    #expect(BluetoothConnection.reading([headset.withConnected(false), mouse], confirms: false, for: headset.id))
+    #expect(BluetoothConnection.reading([mouse], confirms: false, for: headset.id))
+    #expect(BluetoothConnection.failureMessage(.connect, name: "Dark Star")
+        == "Couldn’t connect to Dark Star. Make sure it’s turned on and in range.")
+    #expect(BluetoothConnection.failureMessage(.disconnect, name: "Dark Star") == "Couldn’t disconnect Dark Star.")
+}
+
+@MainActor
+@Test func aChangeIOBluetoothCannotConfirmIsReadAgainUntilAReadingShowsIt() async {
+    let headset = BluetoothDevice(id: "BC:87:FA:48:4A:AE", address: "BC:87:FA:48:4A:AE", name: "Dark Star",
+                                  icon: "headphones", connected: true, battery: "40%", batteryDetail: "40%", level: 40, lastUsed: nil)
+    // The headset's audio stops at once, but `system_profiler` lists it until its link closes a few readings later.
+    var readings: [[BluetoothDevice]?] = [[headset], [headset], [headset.withConnected(false)]]
+    var reads = 0
+    let confirmed = await QuickToggles.confirmChange(to: false, of: headset.id, attempts: 5, interval: .zero) {
+        reads += 1
+        return readings.removeFirst()
+    }
+    #expect(confirmed && reads == 3)
+
+    reads = 0
+    let unchanged = await QuickToggles.confirmChange(to: false, of: headset.id, attempts: 3, interval: .zero) {
+        reads += 1
+        return [headset]
+    }
+    #expect(!unchanged && reads == 3)
+
+    // A read that fails has nothing to contradict the change.
+    #expect(await QuickToggles.confirmChange(to: false, of: headset.id, attempts: 3, interval: .zero) { nil })
+}
+
+@Test func bluetoothDevicesCountAsConnectedWhenEitherSourceSaysSo() {
+    // Once `pairedDevices()` has run, IOBluetooth lists the headset twice and calls it disconnected.
+    let headset = BluetoothDevice(id: "BC:87:FA:48:4A:AE", address: "BC:87:FA:48:4A:AE", name: "Dark Star",
+                                  icon: "headphones", connected: false, battery: "", batteryDetail: "", level: nil, lastUsed: 100)
+    let paired = [
+        headset,
+        BluetoothDevice(id: "C6:5F:D8:AC:B2:01", address: "C6:5F:D8:AC:B2:01", name: "QK80 MK2-BT1",
+                        icon: "keyboard", connected: false, battery: "", batteryDetail: "", level: nil, lastUsed: 90),
+        headset,
+        BluetoothDevice(id: "ED:1A:8E:22:B1:72", address: "ED:1A:8E:22:B1:72", name: "MX Vertical",
+                        icon: "computermouse", connected: true, battery: "", batteryDetail: "", level: nil, lastUsed: 80)
+    ]
+    let provider = [
+        BluetoothDevice(id: "BC:87:FA:48:4A:AE", address: "BC:87:FA:48:4A:AE", name: "Dark Star",
+                        icon: "headphones", connected: true, battery: "40%", batteryDetail: "40%", level: 40, lastUsed: nil),
+        BluetoothDevice(id: "ED:1A:8E:22:B1:72", address: "ED:1A:8E:22:B1:72", name: "MX Vertical",
+                        icon: "computermouse", connected: true, battery: "100%", batteryDetail: "100%", level: 100, lastUsed: nil)
+    ]
+
+    let merged = BluetoothDevice.merged(paired: paired, provider: provider, recentOrder: [:])
+    #expect(merged.map(\.name) == ["Dark Star", "MX Vertical", "QK80 MK2-BT1"])
+    #expect(merged[0].connected && merged[0].batteryDetail == "40%" && merged[0].level == 40)
+    #expect(merged[1].connected && merged[1].level == 100)
+
+    // What StableBar just set wins over both sources while it holds.
+    let held = BluetoothDevice.merged(paired: paired, provider: provider, recentOrder: [:],
+                                      settled: ["ED:1A:8E:22:B1:72": false, "C6:5F:D8:AC:B2:01": true])
+    #expect(held.map(\.name) == ["Dark Star", "QK80 MK2-BT1", "MX Vertical"])
+    #expect(held[1].connected)
+    #expect(!held[2].connected && held[2].battery.isEmpty && held[2].level == nil)
 }
 
 @Test func bluetoothDevicesMergeNormalizeSortByLastUsedAndFallbackWithoutAuthorization() {
