@@ -190,6 +190,7 @@ extension NSWindow.CollectionBehavior {
 
 @MainActor
 class BarPanel: NSPanel, Observable {
+    var flow: FlowTooltip?
     var barGeometry: BarGeometry?
     var hover: BarHover? {
         willSet { hover?.stop() }
@@ -645,7 +646,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             let host = panel.contentView as! NSHostingView<BarView>
             host.sizingOptions = []
-            host.rootView = BarView(store: store, display: display, nativeDecorations: true)
+            let ownTheme = try? store.effectiveDocument["screens"]?.decoded([String: [String: ConfigurationValue]].self)[ScreenKind(display).rawValue]?["theme"]?
+                .decoded(WidgetPackageSelection.self)
+            let theme = ownTheme.map { $0.enabled ? $0.key : "built-in" } ?? store.configurationStore.selectedThemeKey
+            let flows = (theme == "melt" || theme == "melt-edge") && bar.position == .top && !store.barEditing.isActive
+            host.rootView = BarView(store: store, display: display, nativeDecorations: true, drawsFlow: flows)
             let geometry = config.barGeometry(for: display)
             let wasEditing = panel.isEditingBar
             panel.isEditingBar = store.barEditing.isActive
@@ -683,6 +688,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let fadesIn = returning.contains(id) && panel.hover == nil
             if fadesIn { panel.alphaValue = 0 }
             panel.orderFrontRegardless()
+            if flows {
+                if panel.flow == nil {
+                    panel.flow = FlowTooltip()
+                    if panel.hover != nil { panel.flow!.window.alphaValue = panel.alphaValue }
+                }
+                panel.flow!.place(behind: panel, presentation: store.barPresentation, inset: bar.inset)
+            } else if let flow = panel.flow {
+                if store.popup.bar === panel { store.popup.close() }
+                if WorkspacePreviews.shown?.bar === panel { WorkspacePreviews.shown!.removed() }
+                panel.removeChildWindow(flow.window)
+                flow.close()
+                panel.flow = nil
+            }
             if fadesIn {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = bar.animation.duration
