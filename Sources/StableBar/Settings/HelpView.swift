@@ -114,12 +114,7 @@ private struct QuestionsView: View {
         ScrollViewReader { proxy in
             Form {
                 Section {
-                    HStack(spacing: 6) {
-                        Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium)).foregroundStyle(.tertiary)
-                        TextField("Search questions", text: $search)
-                            .textFieldStyle(.plain)
-                            .onExitCommand { search = "" }
-                    }
+                    SettingsSearchField(text: $search, prompt: "Search questions")
                     ForEach(shown) { question in
                         DisclosureGroup(question.question, isExpanded: Binding(
                             get: { editor.expandedQuestion == question.id },

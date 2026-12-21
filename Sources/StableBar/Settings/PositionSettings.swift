@@ -26,6 +26,7 @@ struct PositionSettings<Global: View>: View {
                                hint: "Counts from the bottom edge of the display, under the Dock if it shows there.")
                 }
             }
+            .searchTarget(SettingsSearchResult.barPlacement.id)
             if screen == nil, editor.editingProfile == nil {
                 global
             } else {
@@ -33,7 +34,7 @@ struct PositionSettings<Global: View>: View {
                     if screen == nil { bar.autoHideStableBar() }
                     bar.showOnFullScreen()
                 }
-                .id(SettingsSearchResult.barVisibility.id)
+                .searchTarget(SettingsSearchResult.barVisibility.id)
             }
         }
     }

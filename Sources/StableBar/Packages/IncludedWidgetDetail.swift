@@ -54,7 +54,7 @@ struct IncludedWidgetDetail: View {
     }
 
     @ViewBuilder private var overview: some View {
-        if let look = store.configuration {
+        if let look = store.configuration, WidgetSample(choice.sampleWidget) != nil {
             Section {
                 WidgetPreview(widgets: [choice.sampleWidget], look: look)
                     .listRowInsets(EdgeInsets())

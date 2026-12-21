@@ -176,16 +176,17 @@ final class ThemeGallery {
         let missing = (choices.map { ($0.key, $0) } + uninstalled.map { ($0.key, $0.value) }).filter { previews[$0.0] == nil }
         let loadPreview = loadPreview
         let themesDirectory = store.configurationStore.themesDirectory
-        let results = await Task.detached {
-            await withTaskGroup(of: (String, Result<ThemePreview, Error>).self) { group in
-                for (key, choice) in missing {
-                    group.addTask { (key, Result { try loadPreview(choice, themesDirectory) }) }
+        let results = await withTaskGroup(of: (String, Result<ThemePreview, Error>).self) { group in
+            for (key, choice) in missing {
+                group.addTask {
+                    do { return (key, .success(try await BlockingWork.run { try loadPreview(choice, themesDirectory) })) }
+                    catch { return (key, .failure(error)) }
                 }
-                var loaded: [(String, Result<ThemePreview, Error>)] = []
-                for await result in group { loaded.append(result) }
-                return loaded
             }
-        }.value
+            var loaded: [(String, Result<ThemePreview, Error>)] = []
+            for await result in group { loaded.append(result) }
+            return loaded
+        }
         guard self.generation == generation, !Task.isCancelled else { return }
         let linked = store.pendingLinks.theme.map { [$0.choice.linkedPreviewKey] } ?? []
         let available = Set(choices.map(\.key) + downloaded.keys + linked)

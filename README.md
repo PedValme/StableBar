@@ -100,7 +100,7 @@ printf '{"text":"%s","icon":"internaldrive"}' "$used"
 
 ## Settings or JSON
 
-<p><img src="docs/images/readme-settings.webp" width="100%" alt="Settings → Bar with the clock selected: the bar's preview at the top, its widgets on the left and the clock's formats on the Content tab."></p>
+<p><img src="docs/images/readme-settings.webp" width="100%" alt="Settings → Layout & widgets with the clock selected: the bar's preview at the top, its widgets on the left and the clock's formats on the Content tab."></p>
 
 Change content, appearance and behavior in Settings, with undo and redo. Or edit `~/.config/stablebar/config.json`: StableBar applies it when you save and keeps the last working bar if a change is invalid. The JSON schema gives your editor completion and validation.
 

@@ -92,14 +92,14 @@ enum LabsFeature: CaseIterable {
     }
 
     /// Whether the feature is on in `configuration`. Coding agents and the Contextual HUD show only through their widget,
-    /// so they count as on while it's on the bar.
+    /// so they count as on while that widget is turned on.
     func isOn(in configuration: Configuration) -> Bool {
         let autopilot = configuration.autopilot
         return switch self {
         case .autopilot: autopilot.enabled && !(autopilot.presets.isEmpty && autopilot.reflexes.isEmpty)
-        case .agents: configuration.widgets.contains { $0.content == .agents }
+        case .agents: configuration.widgets.contains { $0.enabled && $0.content == .agents }
         case .commandPalette: configuration.commandPalette.enabled
-        case .contextualHUD: configuration.widgets.contains { $0.content == .contextualHUD }
+        case .contextualHUD: configuration.widgets.contains { $0.enabled && $0.content == .contextualHUD }
         case .dropZone: configuration.dropZone.enabled
         case .sound: configuration.audio.ducking.enabled
         }

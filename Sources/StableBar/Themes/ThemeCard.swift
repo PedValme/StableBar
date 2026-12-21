@@ -12,6 +12,9 @@ struct ThemeCard: View {
     var error: String?
     var isStore = false
     var source: PackageOrigin? = .included
+    /// A Store entry's Get, Update, progress or installed state, in place of the card's own and its checkmark.
+    var status: EntryStatus?
+    var uninstall: (() -> Void)?
     /// The context menu of an installed theme that isn't bundled. Delete… asks first, and is off while the theme is
     /// selected or `inUse` on any screen.
     var showInFinder: (() -> Void)?
@@ -30,6 +33,12 @@ struct ThemeCard: View {
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(title) theme")
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        // Over the card's button, not in it: VoiceOver takes a button holding a menu for the menu.
+        .overlay(alignment: .bottomTrailing) {
+            if let uninstall {
+                UninstallMenu(name: title, uninstall: uninstall).frame(height: 20).padding(.trailing, 8).padding(.bottom, 8)
             }
         }
         .onHover { hovering = $0 }
@@ -58,14 +67,18 @@ struct ThemeCard: View {
                 Group {
                     if let progress {
                         ProgressView().controlSize(.mini).accessibilityLabel(progress)
-                    } else if isStore {
+                    } else if isStore || status != nil {
                         HStack(spacing: 4) {
                             if case .privateSource? = source, let source { PackageOriginBadge(source: source) }
-                            Button("Get", action: select)
-                                .buttonStyle(.borderedProminent)
-                                .buttonBorderShape(.capsule)
-                                .controlSize(.small)
-                                .accessibilityLabel("Get \(title)")
+                            if let status {
+                                status
+                            } else {
+                                Button("Get", action: select)
+                                    .buttonStyle(.borderedProminent)
+                                    .buttonBorderShape(.capsule)
+                                    .controlSize(.small)
+                                    .accessibilityLabel("Get \(title)")
+                            }
                         }
                     } else if let source {
                         // The gallery's Included section already says where these come from.
@@ -87,7 +100,9 @@ struct ThemeCard: View {
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(Color.accentColor)
-                    .opacity(isSelected ? 1 : 0)
+                    .opacity(isSelected && status == nil ? 1 : 0)
+                // Keeps the room of the menu drawn over the card.
+                if let uninstall { UninstallMenu(name: title, uninstall: uninstall).hidden() }
             }
             .frame(height: 20)
             .padding(.horizontal, 2)
@@ -106,15 +121,15 @@ struct ThemeCard: View {
 
     private var preview: some View {
         ThemeCardPreview(look: look, appearance: appearance, showsPopup: showsPopup,
-                         placeholder: isStore && error == nil ? "Loading preview…" : "Preview unavailable")
+                         placeholder: error == nil ? "Loading preview…" : "Preview unavailable")
             .equatable()
     }
 
 }
 
 /// A card's sample bar and popup, as an image drawn once for each size and appearance: drawn live, every card in sight
-/// lays out and draws its sample again on each frame of a scroll. A card's look never changes once loaded, so they are
-/// compared without it: hovering, selecting or a download's progress redraws the card around them, not the sample.
+/// lays out and draws its sample again on each frame of a scroll. A loaded look never changes, so they are compared by
+/// which look they draw: hovering, selecting or a download's progress redraws the card around them, not the sample.
 private struct ThemeCardPreview: View, Equatable {
     let look: ThemePreview?
     let appearance: BarAppearance
@@ -124,7 +139,7 @@ private struct ThemeCardPreview: View, Equatable {
     @Environment(\.offscreenSnapshot) private var offscreen
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        (lhs.look == nil) == (rhs.look == nil) && lhs.appearance == rhs.appearance && lhs.showsPopup == rhs.showsPopup
+        lhs.look?.cardImage === rhs.look?.cardImage && lhs.appearance == rhs.appearance && lhs.showsPopup == rhs.showsPopup
             && lhs.placeholder == rhs.placeholder
     }
 
@@ -168,6 +183,7 @@ private struct ThemeCardPreview: View, Equatable {
     nonisolated init() {}
 
     func image(of look: Configuration, appearance: BarAppearance, showsPopup: Bool, size: CGSize, scale: CGFloat) -> CGImage? {
+        guard size.width > 0 else { return nil }
         let drawing = Drawing(size: size, scale: scale, appearance: appearance, showsPopup: showsPopup)
         if drawing == self.drawing { return image }
         let sample = ThemeSampleBar(look: look)

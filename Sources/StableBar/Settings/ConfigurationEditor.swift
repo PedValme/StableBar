@@ -59,7 +59,11 @@ final class ConfigurationEditor {
     var postFailure: String?
     var selectedProfileName: String?
     var search = ""
+    /// The settings Settings lists for `search`.
+    var searchResults: [SettingsSearchResult] { Array(SettingsSearchResult.results(for: search).prefix(8)) }
     var searchTarget: String?
+    /// The group a page scrolled to for `searchTarget`, which flashes until Settings clears it.
+    var searchHighlight: String?
     @ObservationIgnored private let endEditing: () -> Void
     @ObservationIgnored private var endingEditing = false
     var error: String? {

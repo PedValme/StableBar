@@ -458,6 +458,7 @@ final class PackageLibrary {
         sourceErrors = catalog.errors
         loadedSources = Set(sources.map(\.id).filter { catalog.errors[$0] == nil })
         suggested = catalog.suggestedIDs
+        if reload { failedPreviews = [] }
     }
 
     func preview(_ manifest: WidgetPackageManifest) async throws -> PackagePreviewData {
@@ -468,28 +469,38 @@ final class PackageLibrary {
         try await preview(client.packageForAdding(entry))
     }
 
+    /// A preview that failed loads again only once Reload Store clears its failure. One whose card scrolled away or
+    /// closed loads again when it shows.
     func loadPreview(_ entry: PackageIndex.Entry) async {
-        guard previews[entry.key] == nil else { return }
-        do { previews[entry.key] = try await preview(entry) }
-        catch { failedPreviews.insert(entry.key) }
+        guard previews[entry.key] == nil, !failedPreviews.contains(entry.key) else { return }
+        do {
+            previews[entry.key] = try await preview(entry)
+            failedPreviews.remove(entry.key)
+        } catch {
+            if !Task.isCancelled { failedPreviews.insert(entry.key) }
+        }
     }
 
     func loadPreview(_ manifest: WidgetPackageManifest) async {
-        guard previews[manifest.versionKey] == nil else { return }
-        do { previews[manifest.versionKey] = try await preview(manifest) }
-        catch { failedPreviews.insert(manifest.versionKey) }
+        guard previews[manifest.versionKey] == nil, !failedPreviews.contains(manifest.versionKey) else { return }
+        do {
+            previews[manifest.versionKey] = try await preview(manifest)
+            failedPreviews.remove(manifest.versionKey)
+        } catch {
+            if !Task.isCancelled { failedPreviews.insert(manifest.versionKey) }
+        }
     }
 
     private func preview(_ inspection: WidgetPackageInspection) async throws -> PackagePreviewData {
         let screenshot = try await client.screenshotData(for: inspection)
         let themesDirectory = store?.configurationStore.themesDirectory
-        let theme = try await Task.detached { () throws -> ThemePreview? in
+        let theme = try await BlockingWork.run { () throws -> ThemePreview? in
             if inspection.manifest.kind == .theme {
                 return try ThemePreview(choice: ThemeChoice(manifest: inspection.manifest, directory: inspection.directory, isBundled: false),
                                         themesDirectory: themesDirectory)
             }
             return nil
-        }.value
+        }
         return PackagePreviewData(screenshot: screenshot, theme: theme, widgets: inspection.widgets, popups: inspection.popups,
                                   providers: inspection.providers)
     }
@@ -765,6 +776,8 @@ final class PackageLibrary {
         do {
             try store.configurationStore.uninstallPackage(id: manifest.id, version: manifest.version, fromCustomization: true)
             drafts[manifest.versionKey] = nil
+            previews[manifest.versionKey] = nil
+            failedPreviews.remove(manifest.versionKey)
             await loadInstalled()
             if draft?.inspection.manifest.versionKey == manifest.versionKey {
                 draft = nil
@@ -782,6 +795,8 @@ final class PackageLibrary {
         for manifest in try await client.installed() where manifest.id == id {
             try store.configurationStore.uninstallPackage(id: id, version: manifest.version, fromCustomization: true)
             drafts[manifest.versionKey] = nil
+            previews[manifest.versionKey] = nil
+            failedPreviews.remove(manifest.versionKey)
         }
         if draft?.inspection.manifest.id == id { draft = nil }
         await loadInstalled()

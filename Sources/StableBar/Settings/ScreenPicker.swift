@@ -51,11 +51,13 @@ struct ScreenBand: View {
                 Text(CustomizationSection.widgets.rawValue).font(.system(size: 15, weight: .semibold))
             }
         }
+        let setup = store.configurationStore.screenSetup
+        let previewing = setup != nil && setup != ScreenSetup(NSScreen.screens.map(BarDisplay.init))
         let scope = VStack(alignment: .leading, spacing: 3) {
-            if kinds.count > 1 || editor.hasSetups || !store.profiles.isEmpty {
+            if kinds.count > 1 || editor.hasSetups || store.profiles.contains(where: { $0.when?.onlyTheme == nil }) || previewing {
                 editingMenu
             }
-            if let setup = store.configurationStore.screenSetup, setup != ScreenSetup(NSScreen.screens.map(BarDisplay.init)) {
+            if previewing {
                 Text("Previewing a setup that isn’t connected").font(.system(size: 11)).foregroundStyle(.secondary)
             }
         }
@@ -150,7 +152,7 @@ struct ScreensSettings<Preview: View>: View {
                         .padding(.top, 6)
                     if let setup = configuration.screenSetup {
                         SettingsGroup("Screen setup") {
-                            if setups.count > 1 {
+                            if setups.count > 1 || setup != connected {
                                 ForEach(setups, id: \.fileName) { option in
                                     Button { configuration.showScreenSetup(option) } label: {
                                         LabeledContent {
@@ -170,7 +172,10 @@ struct ScreensSettings<Preview: View>: View {
                                         ScreenThumbnail(store: editor.store, kind: kind, selected: kind == screen) { editor.barScreen = kind }
                                     }
                                 }
-                                preview.allowsHitTesting(false)
+                                preview
+                                    .environment(\.showsHandleBand, false)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
                             }
                             .groupRow()
                         }
@@ -191,8 +196,10 @@ struct ScreensSettings<Preview: View>: View {
         .confirmationDialog("Use the shared bar for \(sharing?.title.lowercased() ?? "")?", isPresented: Binding(
             get: { sharing != nil }, set: { if !$0 { sharing = nil } }), presenting: sharing) { setup in
             Button("Use Shared Bar", role: .destructive) {
-                do { try configuration.useSharedBar(for: setup) }
-                catch { editor.error = errorMessage(error) }
+                do {
+                    try configuration.useSharedBar(for: setup)
+                    if setup != connected { configuration.showScreenSetup(connected) }
+                } catch { editor.error = errorMessage(error) }
             }
         } message: { _ in
             Text("The separate bar for this setup will move to the Trash.")
@@ -245,8 +252,8 @@ private struct ScreenThumbnail: View {
         case .vertical: CGSize(width: 36, height: 56)
         }
         let notched = kind.display.notch != nil
-        Button(action: select) {
-            VStack(spacing: 4) {
+        VStack(spacing: 4) {
+            Button(action: select) {
                 SampleWallpaper()
                     .overlay(alignment: .top) {
                         HStack(spacing: 2) {
@@ -275,29 +282,32 @@ private struct ScreenThumbnail: View {
                             .pixelBorder(selected ? Color.accentColor : hovering ? Color(nsColor: .tertiaryLabelColor) : SettingsPalette.groupBorder,
                                          width: selected ? 2.5 : 1)
                     }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(kind.name)
+            .accessibilityAddTraits(selected ? .isSelected : [])
+            HStack(spacing: 2) {
                 Text(kind.name)
                     .font(.system(size: 11, weight: selected ? .semibold : .regular))
                     .foregroundStyle(selected ? .primary : .secondary)
                     .lineLimit(1)
+                    .onTapGesture(perform: select)
+                    .accessibilityHidden(true)
+                Menu { menu } label: { Image(systemName: "ellipsis.circle") }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .opacity(hovering || selected ? 1 : 0)
+                    .help("Split or copy this screen’s bar")
+                    .accessibilityLabel("\(kind.name) bar options")
             }
-            .frame(width: size.width)
-            .padding(3)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .frame(minWidth: size.width)
+        .padding(3)
+        .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .contextMenu { menu }
-        .overlay(alignment: .bottomTrailing) {
-            Menu { menu } label: { Image(systemName: "ellipsis.circle") }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .opacity(hovering || selected ? 1 : 0)
-                .help("Split or copy this screen’s bar")
-                .accessibilityLabel("\(kind.name) bar options")
-        }
-        .accessibilityLabel(kind.name)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder private var menu: some View {

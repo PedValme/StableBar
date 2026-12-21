@@ -202,13 +202,14 @@ struct CommandPaletteSettings: View {
     private func doublePressRow(_ target: Target, _ fields: StyleFields, hint: String, conflict: String? = nil) -> some View {
         let doublePress = fields.values["doublePress"].flatMap { try? $0.decoded(String.self) }.flatMap(DoublePressKey.init)
         return SettingRow(title: "Double-press", hint: conflict ?? (AXIsProcessTrusted() ? hint : hint + " Needs Accessibility access.")) {
-            Picker("Double-press", selection: Binding(get: { doublePress?.text ?? "" }, set: { saveDoublePress($0, target) })) {
-                Text("Off").tag("")
-                Divider()
-                ForEach(doublePressChoices(including: doublePress), id: \.text) { Text($0.title).tag($0.text) }
+            SettingsMenu(title: "Double-press", selectedTitle: doublePress?.title ?? "Off") {
+                Picker("Double-press", selection: Binding(get: { doublePress?.text ?? "" }, set: { saveDoublePress($0, target) })) {
+                    Text("Off").tag("")
+                    Divider()
+                    ForEach(doublePressChoices(including: doublePress), id: \.text) { Text($0.title).tag($0.text) }
+                }
+                .pickerStyle(.inline)
             }
-            .labelsHidden()
-            .frame(width: 196)
         }
     }
 

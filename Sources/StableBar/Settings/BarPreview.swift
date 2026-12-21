@@ -212,6 +212,11 @@ struct BarStageLayout {
     }
 }
 
+extension EnvironmentValues {
+    /// Whether the bar stage leaves the band above the screen where the pills' handles hang.
+    @Entry var showsHandleBand = true
+}
+
 /// Settings' picture of the bar, which edits it in place: click a widget or a pill's handle to select it, drag widgets
 /// into, out of and between pills, and turn on X-Ray to see why each pill holds what it does.
 struct BarPreview: View {
@@ -235,11 +240,12 @@ struct BarPreview: View {
     var groupSelection: () -> Void = {}
     var clearSelection: () -> Void = {}
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.showsHandleBand) private var showsHandleBand
 
     var body: some View {
         let look = store.configuration?.onScreen(kind)
         GeometryReader { geometry in
-            let band = BarStageLayout.handleBand
+            let band = showsHandleBand ? BarStageLayout.handleBand : 0
             let screen = kind.display
             let bar = look?.bar
             let width = geometry.size.width

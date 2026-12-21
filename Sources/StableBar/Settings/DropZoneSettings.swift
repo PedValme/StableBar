@@ -20,15 +20,16 @@ struct DropZoneSettings: View {
         let supported = DropImageSettings.Format.allCases.filter { DropImageConverter.canWrite($0) || $0 == currentFormat }
         let formatHint = DropImageConverter.canWrite(currentFormat) ? nil : "This Mac’s ImageIO encoder can’t write \(currentFormat.displayName) images."
         SettingRow(title: "Image format", hint: formatHint) {
-            Picker("Image format", selection: Binding(get: { currentFormat }, set: { format in
-                editor.change(ConfigurationEdit(action: .dropZone, properties: ["image": .object(["format": .string(format.rawValue)])]))
-            })) {
-                ForEach(supported, id: \.self) { format in
-                    Text(format.displayName).tag(format)
+            SettingsMenu(title: "Image format", selectedTitle: currentFormat.displayName) {
+                Picker("Image format", selection: Binding(get: { currentFormat }, set: { format in
+                    editor.change(ConfigurationEdit(action: .dropZone, properties: ["image": .object(["format": .string(format.rawValue)])]))
+                })) {
+                    ForEach(supported, id: \.self) { format in
+                        Text(format.displayName).tag(format)
+                    }
                 }
+                .pickerStyle(.inline)
             }
-            .labelsHidden()
-            .frame(width: 110)
         }
         image.percentage("Image quality", "quality", default: 0.8, in: 0.1...1, clamped: true)
         image.number("Longest side", "maxSize", default: 2400, in: 16...20000, step: 100, unit: "px",

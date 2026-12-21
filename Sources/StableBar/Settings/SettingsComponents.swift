@@ -28,6 +28,27 @@ enum SettingsPalette {
 
 extension EnvironmentValues {
     @Entry var showsValueSources = false
+    /// The settings group Settings search just scrolled to, which flashes.
+    @Entry var searchHighlight: String?
+    @Entry var searchHighlighted = false
+}
+
+extension View {
+    /// Makes a settings group where Settings search scrolls for `id`, and flashes it once search has.
+    func searchTarget(_ id: String) -> some View {
+        modifier(SearchTarget(id: id))
+    }
+}
+
+private struct SearchTarget: ViewModifier {
+    let id: String
+    @Environment(\.searchHighlight) private var highlight
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.searchHighlighted, highlight == id)
+            .id(id)
+    }
 }
 
 struct Scrub {
@@ -345,6 +366,36 @@ struct SettingsMenu<Content: View>: View {
     }
 }
 
+/// A search field with a button that clears it; Escape clears it too.
+struct SettingsSearchField: View {
+    @Binding var text: String
+    let prompt: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium)).foregroundStyle(.tertiary)
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+                .focused($focused)
+                .onExitCommand { text = "" }
+            if !text.isEmpty {
+                Button("Clear", systemImage: "xmark.circle.fill") { text = "" }
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+                    .help("Clear the search")
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 28)
+        .background(SettingsPalette.field, in: RoundedRectangle(cornerRadius: 7))
+        .overlay(RoundedRectangle(cornerRadius: 7).pixelBorder(focused ? Color.accentColor : SettingsPalette.groupBorder,
+                                                               width: focused ? 2 : 1))
+    }
+}
+
 struct SettingsPageTitle: View {
     let title: String
 
@@ -353,7 +404,6 @@ struct SettingsPageTitle: View {
     var body: some View {
         Text(title)
             .font(.system(size: 15, weight: .semibold))
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -382,7 +432,9 @@ struct SettingsPageHeader<Trailing: View>: View {
             } else {
                 SettingsPageTitle(title).lineLimit(1)
             }
-            trailing
+            Spacer(minLength: 0)
+            // The title truncates before the controls fall back to their narrower forms.
+            trailing.layoutPriority(1)
         }
         .frame(minHeight: 28)
         .padding(.horizontal, 20)

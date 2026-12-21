@@ -43,9 +43,12 @@ struct GeneralSettingsView: View {
                 }
                 .task(id: editor.searchTarget) {
                     if let target = editor.searchTarget {
+                        // A screen's own position settings don't list these, which apply to every screen.
+                        if [.barVisibility, .menuBar, .windows].contains(SettingsSearchResult(rawValue: target)) { positionScreen = nil }
                         await Task.yield()
                         if Task.isCancelled { return }
                         scroll.scrollTo(target, anchor: .top)
+                        editor.searchHighlight = target
                         editor.searchTarget = nil
                     }
                 }
@@ -64,7 +67,7 @@ struct GeneralSettingsView: View {
         SettingsGroup("Startup") {
             LoginItemSettings()
         }
-        .id(SettingsSearchResult.login.id)
+        .searchTarget(SettingsSearchResult.login.id)
         SettingsGroup("Updates") {
             AboutView(update: store.update).rows
             SettingRow(title: "Notify about package updates", hint: "Show a dismissible button in the bar. Checks hourly.") {
@@ -73,11 +76,11 @@ struct GeneralSettingsView: View {
                     .labelsHidden().toggleStyle(.switch).controlSize(.small)
             }
         }
-        .id(SettingsSearchResult.updates.id)
+        .searchTarget(SettingsSearchResult.updates.id)
         SettingsGroup("Uninstall") {
             UninstallSettings(store: store)
         }
-        .id(SettingsSearchResult.uninstall.id)
+        .searchTarget(SettingsSearchResult.uninstall.id)
     }
 
     private var position: some View {
@@ -87,7 +90,7 @@ struct GeneralSettingsView: View {
                 bar.autoHideStableBar()
                 bar.showOnFullScreen()
             }
-            .id(SettingsSearchResult.barVisibility.id)
+            .searchTarget(SettingsSearchResult.barVisibility.id)
             SettingsGroup("Native menu bar") {
                 MenuBarAutoHideSettings()
                 bar.number("Reveal delay", "menuBarRevealDelay", default: 0, in: 0...10000, step: 100, unit: "ms",
@@ -95,7 +98,7 @@ struct GeneralSettingsView: View {
                 bar.toggle("Always hide", "hideMenuBar", default: false,
                            hint: "Keep the macOS menu bar invisible while StableBar runs, even at the top edge.")
             }
-            .id(SettingsSearchResult.menuBar.id)
+            .searchTarget(SettingsSearchResult.menuBar.id)
             SettingsGroup("Windows and notifications") {
                 bar.toggle("Keep windows clear of the bar", "keepWindowsClear", default: false,
                            hint: "Moves windows clear on displays where StableBar stays visible. Leave off if your window manager sets gaps.")
@@ -114,10 +117,9 @@ struct GeneralSettingsView: View {
                 }
                 NotificationClearanceSettings(bar: bar, macOSVersion: macOSVersion)
             }
-            .id(SettingsSearchResult.windows.id)
+            .searchTarget(SettingsSearchResult.windows.id)
             .task(id: store.configuration?.bar.revealOnHover) { await checkManagerGap() }
         }
-        .id(SettingsSearchResult.barPlacement.id)
     }
 
     @ViewBuilder private var motion: some View {
@@ -128,7 +130,7 @@ struct GeneralSettingsView: View {
             bar.toggle("Open hover controls inline", "inlineHoverControls", default: false,
                        hint: "Hovering a slider widget, such as Sound, widens it in the bar instead of opening a tooltip.")
         }
-        .id(SettingsSearchResult.hover.id)
+        .searchTarget(SettingsSearchResult.hover.id)
         SettingsGroup("Animation") {
             let motion = (try? bar.values["motion"]?.decoded(BarMotion.self)) ?? .smooth
             bar.row("Motion", "motion") { _ in
@@ -140,7 +142,7 @@ struct GeneralSettingsView: View {
             bar.toggle("Sounds", "sounds", default: false,
                        hint: "Controls in popups click as a slider catches on a step and thunk as they hit an end, where a trackpad ticks.")
         }
-        .id(SettingsSearchResult.animation.id)
+        .searchTarget(SettingsSearchResult.animation.id)
     }
 
     private var workspaces: some View {
@@ -148,7 +150,7 @@ struct GeneralSettingsView: View {
             WorkspaceManagerSettings(editor: editor)
             connection
         }
-        .id(SettingsSearchResult.workspaces.id)
+        .searchTarget(SettingsSearchResult.workspaces.id)
     }
 
     private var access: some View {
@@ -168,7 +170,7 @@ struct GeneralSettingsView: View {
                 DesktopShortcutSettings(workspaces: store.workspaceStore).groupRow()
             }
         }
-        .id(SettingsSearchResult.access.id)
+        .searchTarget(SettingsSearchResult.access.id)
     }
 
     @ViewBuilder private var configuration: some View {
@@ -184,11 +186,11 @@ struct GeneralSettingsView: View {
             }
             ICloudSyncSettings(store: store)
         }
-        .id(SettingsSearchResult.configuration.id)
+        .searchTarget(SettingsSearchResult.configuration.id)
         SettingsGroup("Command line") {
             CommandLineToolSettings()
         }
-        .id(SettingsSearchResult.commandLine.id)
+        .searchTarget(SettingsSearchResult.commandLine.id)
     }
 
     private var connection: some View {

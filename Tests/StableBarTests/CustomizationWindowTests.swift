@@ -150,3 +150,11 @@ extension KeyWindowTests {
     // One of three tiles side by side on a 1512-point screen.
     #expect(window.frame.width <= 490)
 }
+
+@Test func labsCountsAWidgetFeatureAsOnOnlyWhileItsWidgetIsTurnedOn() throws {
+    let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+    {"widgets":[{"id":"agents","type":"agents","position":"right","enabled":false},{"id":"hud","type":"contextualHUD","position":"right"}]}
+    """#.utf8))
+    #expect(!LabsFeature.agents.isOn(in: configuration))
+    #expect(LabsFeature.contextualHUD.isOn(in: configuration))
+}

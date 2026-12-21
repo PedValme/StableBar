@@ -145,18 +145,19 @@ struct SettingsView: View {
     @State var applicationMove: ApplicationMoveController? = ApplicationMoveController()
     @State private var optionHeld = false
     @State private var flagsMonitor: Any?
+    @State private var highlightedResult = 0
 
     var body: some View {
         GeometryReader { geometry in
             let compact = geometry.size.width < 900
             HStack(spacing: 0) {
                 if !compact {
-                    SettingsNavigation(editor: editor, compact: false)
+                    SettingsNavigation(editor: editor, compact: false, highlightedResult: $highlightedResult)
                     Divider()
                 }
                 VStack(spacing: 0) {
                     if compact {
-                        SettingsNavigation(editor: editor, compact: true)
+                        SettingsNavigation(editor: editor, compact: true, highlightedResult: $highlightedResult)
                         Divider()
                     }
                     if editor.editingProfile != nil {
@@ -174,7 +175,7 @@ struct SettingsView: View {
                 if !editor.search.isEmpty {
                     Color.clear.contentShape(Rectangle()).onTapGesture { editor.search = "" }
                         .padding(.top, 44)
-                    SettingsSearchResults(editor: editor).padding(.horizontal, 10).padding(.top, 44)
+                    SettingsSearchResults(editor: editor, highlightedResult: $highlightedResult).padding(.horizontal, 10).padding(.top, 44)
                 }
             }
         }
@@ -183,6 +184,12 @@ struct SettingsView: View {
         .environment(store)
         .environment(applicationMove)
         .environment(\.showsValueSources, editor.showsValueSources || optionHeld)
+        .environment(\.searchHighlight, editor.searchHighlight)
+        .task(id: editor.searchHighlight) {
+            guard editor.searchHighlight != nil else { return }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
+            editor.searchHighlight = nil
+        }
         .onAppear {
             flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { event in
                 optionHeld = event.modifierFlags.contains(.option)
@@ -198,6 +205,7 @@ struct SettingsView: View {
             if editor.section != .packages { editor.selectedPackageID = nil }
         }
         .onChange(of: store.configuration?.widgets.map(\.id)) { editor.keepSelection() }
+        .onChange(of: editor.search) { highlightedResult = 0 }
     }
 
     @ViewBuilder private var page: some View {
@@ -217,9 +225,9 @@ struct SettingsView: View {
         HStack(spacing: 10) {
             ControlGroup {
                 Button("Undo", systemImage: "arrow.uturn.backward", action: editor.undo)
-                    .keyboardShortcut("z").disabled(!editor.history.canUndo).help("Undo")
+                    .keyboardShortcut("z").disabled(!editor.history.canUndo).help("Undo (⌘Z)")
                 Button("Redo", systemImage: "arrow.uturn.forward", action: editor.redo)
-                    .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!editor.history.canRedo).help("Redo")
+                    .keyboardShortcut("z", modifiers: [.command, .shift]).disabled(!editor.history.canRedo).help("Redo (⇧⌘Z)")
             }
             .labelStyle(.iconOnly)
             .controlSize(.small)
@@ -228,16 +236,27 @@ struct SettingsView: View {
                 Text("Change not saved").foregroundStyle(.red)
             }
             Spacer()
-            Button(editor.showsValueSources ? "Hide where values come from" : "Show where values come from") {
-                editor.showsValueSources.toggle()
+            if showsValueSources {
+                Button(editor.showsValueSources ? "Hide where values come from" : "Show where values come from") {
+                    editor.showsValueSources.toggle()
+                }
+                .buttonStyle(.link)
+                Text("or hold ⌥").foregroundStyle(.secondary)
             }
-            .buttonStyle(.link)
-            Text("or hold ⌥").foregroundStyle(.secondary)
         }
         .font(.system(size: 12))
         .padding(.horizontal, 12)
         .frame(height: 38)
         .background(SettingsPalette.sidebar)
+    }
+
+    /// Whether the page has values whose sources it can show.
+    private var showsValueSources: Bool {
+        switch editor.section {
+        case .widgets, .appearance, .position, .motion: true
+        case .labs: editor.labsFeature != nil
+        default: false
+        }
     }
 
     private var messages: some View {
@@ -299,6 +318,7 @@ struct SettingsView: View {
 private struct SettingsNavigation: View {
     @Bindable var editor: ConfigurationEditor
     let compact: Bool
+    @Binding var highlightedResult: Int
     @Environment(BarStore.self) private var store
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var searching: Bool
@@ -310,7 +330,10 @@ private struct SettingsNavigation: View {
                     ForEach(CustomizationSection.groups, id: \.title) { group in
                         Section(group.title) {
                             ForEach(group.sections) { section in
-                                Button(section.rawValue, systemImage: section.symbol) { open(section) }
+                                let count = section == .help ? attentionCount : 0
+                                Button(count > 0 ? "\(section.rawValue) (\(count))" : section.rawValue, systemImage: section.symbol) {
+                                    open(section)
+                                }
                             }
                         }
                         ForEach(group.sections.filter { $0 == .appearance || $0 == .labs }) { section in
@@ -322,6 +345,7 @@ private struct SettingsNavigation: View {
                     Label(section.rawValue, systemImage: section.symbol)
                 }
                 .fixedSize()
+                attentionBadge
                 Spacer()
                 search.frame(maxWidth: 190)
             }
@@ -360,7 +384,6 @@ private struct SettingsNavigation: View {
         editor.finishEditing()
         editor.search = ""
         editor.searchTarget = nil
-        if section == .screens { editor.barItem = .bar }
         if section == .appearance { editor.appearanceTab = .themes }
         if section == .labs { editor.labsFeature = nil }
         editor.section = section
@@ -442,17 +465,7 @@ private struct SettingsNavigation: View {
                     .lineLimit(1)
                     .foregroundStyle(selected ? .white : .primary)
                 Spacer(minLength: 0)
-                if section == .help {
-                    let count = (store.configuration?.widgets ?? []).filter { store.widgetScripts.widgetStatus(for: $0).needsAttention }.count
-                    if count > 0 {
-                        Text("\(count)")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 5)
-                            .frame(minWidth: 17, minHeight: 17)
-                            .background(SettingsPalette.warning, in: Capsule())
-                    }
-                }
+                if section == .help { attentionBadge }
             }
             .font(.system(size: 13, weight: selected ? .medium : .regular))
         }
@@ -460,40 +473,56 @@ private struct SettingsNavigation: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private var search: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").font(.system(size: 11, weight: .medium)).foregroundStyle(.tertiary)
-            TextField("Search settings", text: $editor.search)
-                .textFieldStyle(.plain)
-                .focused($searching)
-                .onSubmit {
-                    if let result = SettingsSearchResult.results(for: editor.search).first {
-                        editor.showSetting(result)
-                    }
-                }
-                .onExitCommand { editor.search = "" }
-                .accessibilityLabel("Search settings")
-            Button("") { searching = true }.keyboardShortcut("f").hidden().frame(width: 0)
+    /// How many widgets Help & status lists as needing attention.
+    private var attentionCount: Int {
+        (store.configuration?.widgets ?? []).filter { store.widgetScripts.widgetStatus(for: $0).needsAttention }.count
+    }
+
+    @ViewBuilder private var attentionBadge: some View {
+        let count = attentionCount
+        if count > 0 {
+            Text("\(count)")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 5)
+                .frame(minWidth: 17, minHeight: 17)
+                .background(SettingsPalette.warning, in: Capsule())
         }
-        .padding(.horizontal, 8)
-        .frame(height: 28)
-        .background(SettingsPalette.field, in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).pixelBorder(searching ? Color.accentColor : SettingsPalette.groupBorder,
-                                                               width: searching ? 2 : 1))
+    }
+
+    private var search: some View {
+        SettingsSearchField(text: $editor.search, prompt: "Search settings")
+            .focused($searching)
+            .onSubmit {
+                let results = editor.searchResults
+                if highlightedResult < results.count { editor.showSetting(results[highlightedResult]) }
+            }
+            .onKeyPress(.downArrow) { moveHighlight(1) }
+            .onKeyPress(.upArrow) { moveHighlight(-1) }
+            .background { Button("") { searching = true }.keyboardShortcut("f").hidden() }
+    }
+
+    private func moveHighlight(_ step: Int) -> KeyPress.Result {
+        let count = editor.searchResults.count
+        guard count > 0 else { return .ignored }
+        highlightedResult = min(max(highlightedResult + step, 0), count - 1)
+        return .handled
     }
 }
 
 private struct SettingsSearchResults: View {
     let editor: ConfigurationEditor
+    @Binding var highlightedResult: Int
 
     var body: some View {
-        let results = SettingsSearchResult.results(for: editor.search)
+        let results = editor.searchResults
         VStack(alignment: .leading, spacing: 0) {
             if results.isEmpty {
                 Text("No matching settings").font(.callout).foregroundStyle(.secondary).padding(8)
             }
-            ForEach(Array(results.prefix(8).enumerated()), id: \.element) { index, result in
-                SearchResultRow(result: result, first: index == 0) { editor.showSetting(result) }
+            ForEach(Array(results.enumerated()), id: \.element) { index, result in
+                SearchResultRow(result: result, highlighted: index == highlightedResult) { editor.showSetting(result) }
+                    .onHover { if $0 { highlightedResult = index } }
             }
         }
         .padding(5)
@@ -506,12 +535,10 @@ private struct SettingsSearchResults: View {
 
 private struct SearchResultRow: View {
     let result: SettingsSearchResult
-    let first: Bool
+    let highlighted: Bool
     let select: () -> Void
-    @State private var hovering = false
 
     var body: some View {
-        let highlighted = hovering || (first && !hovering)
         Button(action: select) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(result.title)
@@ -525,7 +552,6 @@ private struct SearchResultRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
     }
 }
 

@@ -30,22 +30,25 @@ struct AppearanceView: View {
             }
             EditingScopeLine(editor: editor, screen: $screen, kept: "look")
             ScrollViewReader { scroll in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if editor.appearanceTab != .themes, screen == nil, editor.editingProfile == nil, let theme = gallery.selectedChoice {
-                            ThemeEditsLine(editor: editor, theme: theme, showsEdits: !gallery.linkedThemeIsActive)
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if editor.appearanceTab != .themes, screen == nil, editor.editingProfile == nil, let theme = gallery.selectedChoice {
+                                ThemeEditsLine(editor: editor, theme: theme, showsEdits: !gallery.linkedThemeIsActive)
+                            }
+                            page
                         }
-                        page
+                        .frame(maxWidth: 780)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 16)
+                        .padding(.bottom, 28)
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: 780)
-                    .padding(.horizontal, 24)
-                    .padding(.top, 16)
-                    .padding(.bottom, 28)
-                    .frame(maxWidth: .infinity)
+                    .id(editor.appearanceTab)
+                    .transition(.opacity)
+                    .animation(.easeOut(duration: 0.12), value: editor.appearanceTab)
                 }
-                .id(editor.appearanceTab)
-                .transition(.opacity)
-                .animation(.easeOut(duration: 0.12), value: editor.appearanceTab)
+                // Outside the scroll view, which a new page replaces, so that the page change doesn't cancel it.
                 .task(id: editor.searchTarget) {
                     guard let target = editor.searchTarget else { return }
                     advanced = AdvancedSheet(rawValue: target)
@@ -59,7 +62,10 @@ struct AppearanceView: View {
                         editor.appearanceTab = tab
                         await Task.yield()
                         if Task.isCancelled { return }
-                        if let group { scroll.scrollTo(group, anchor: .top) }
+                        if let group {
+                            scroll.scrollTo(group, anchor: .top)
+                            editor.searchHighlight = group
+                        }
                     }
                     editor.searchTarget = nil
                 }
@@ -258,6 +264,7 @@ struct AppearanceView: View {
     private func lookGroup<Rows: View>(_ title: String, paths: [String], @ViewBuilder rows: () -> Rows) -> some View {
         let changes = editor.lookChanges(under: paths)
         return SettingsGroup(title, detail: changeCount(changes.count), reset: editor.reset(changes, everyBar: editor.themeChangesEveryBar), content: rows)
+            .searchTarget(title)
     }
 
     @ViewBuilder private func colors(_ tokens: StyleFields, bar: StyleFields) -> some View {

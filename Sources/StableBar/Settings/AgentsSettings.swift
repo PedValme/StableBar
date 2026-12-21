@@ -74,33 +74,37 @@ struct AgentsSettings: View {
         let current = fields.values["hotkey"].flatMap { try? $0.decoded(String.self) }
         let choices = Self.shortcuts + (current.map { Self.shortcuts.contains($0) ? [] : [$0] } ?? [])
         let hint = "Opens the Agents widget’s popup in any app, where ⌘↩ approves the oldest request and ⌘⌫ starts to deny it."
+        let shortcutTitle = { (shortcut: String) in HotKeyShortcut(shortcut)?.display ?? shortcut }
         return SettingRow(title: "Shortcut", hint: AgentSessions.shared.hotkeyConflict ?? hint) {
-            Picker("Shortcut", selection: Binding(get: { current ?? "" }, set: { choice in
-                fields.set(["hotkey": choice.isEmpty ? .null : .string(choice)])
-            })) {
-                Text("Off").tag("")
-                Divider()
-                ForEach(choices, id: \.self) { Text(HotKeyShortcut($0)?.display ?? $0).tag($0) }
+            SettingsMenu(title: "Shortcut", selectedTitle: current.map(shortcutTitle) ?? "Off") {
+                Picker("Shortcut", selection: Binding(get: { current ?? "" }, set: { choice in
+                    fields.set(["hotkey": choice.isEmpty ? .null : .string(choice)])
+                })) {
+                    Text("Off").tag("")
+                    Divider()
+                    ForEach(choices, id: \.self) { Text(shortcutTitle($0)).tag($0) }
+                }
+                .pickerStyle(.inline)
             }
-            .labelsHidden()
-            .frame(width: 140)
         }
     }
 
     private func clearRow(_ fields: StyleFields) -> some View {
         let current = fields.values["clearFinishedAfter"].flatMap { try? $0.decoded(Double.self) }
+        let delayTitle = { (seconds: Double) in Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)) }
         return SettingRow(title: "Clear finished", hint: "Removes a finished session from the bar once it has waited this long.") {
-            Picker("Clear finished", selection: Binding(get: { current ?? 0 }, set: { seconds in
-                fields.set(["clearFinishedAfter": seconds == 0 ? .null : .number(seconds)])
-            })) {
-                Text("Never").tag(0.0)
-                Divider()
-                ForEach(Self.clearDelays + (current.map { Self.clearDelays.contains($0) ? [] : [$0] } ?? []), id: \.self) { seconds in
-                    Text(Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide))).tag(seconds)
+            SettingsMenu(title: "Clear finished", selectedTitle: current.map(delayTitle) ?? "Never") {
+                Picker("Clear finished", selection: Binding(get: { current ?? 0 }, set: { seconds in
+                    fields.set(["clearFinishedAfter": seconds == 0 ? .null : .number(seconds)])
+                })) {
+                    Text("Never").tag(0.0)
+                    Divider()
+                    ForEach(Self.clearDelays + (current.map { Self.clearDelays.contains($0) ? [] : [$0] } ?? []), id: \.self) { seconds in
+                        Text(delayTitle(seconds)).tag(seconds)
+                    }
                 }
+                .pickerStyle(.inline)
             }
-            .labelsHidden()
-            .frame(width: 140)
         }
     }
 

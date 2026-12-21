@@ -231,7 +231,7 @@ struct PackageDetailView: View {
                 Text("Includes")
             } footer: {
                 if draft.inspection.widgets.count > 1 {
-                    Text("Some may depend on the active profile. Show or hide each one in Bar.").font(.caption).foregroundStyle(.secondary)
+                    Text("Some may depend on the active profile. Show or hide each one in Layout & widgets.").font(.caption).foregroundStyle(.secondary)
                 }
             }
         }

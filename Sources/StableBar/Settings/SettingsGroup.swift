@@ -5,6 +5,7 @@ struct SettingsGroup<Content: View>: View {
     let detail: String?
     let reset: (() -> Void)?
     @ViewBuilder let content: Content
+    @Environment(\.searchHighlighted) private var highlighted
 
     init(_ title: String, detail: String? = nil, reset: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
         self.title = title
@@ -30,6 +31,12 @@ struct SettingsGroup<Content: View>: View {
                 .labeledContentStyle(GroupRowStyle())
                 .padding(.top, -1)
                 .settingsCard()
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10)
+                        .pixelBorder(Color.accentColor, width: 2)
+                        .opacity(highlighted ? 1 : 0)
+                        .animation(.easeOut(duration: 0.4), value: highlighted)
+                }
         }
         .padding(.top, 22)
         .id(title)

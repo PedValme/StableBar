@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Testing
 import XCTest
 @testable import StableBar
 
@@ -1253,4 +1254,35 @@ final class PackagesViewTests: XCTestCase {
     @MainActor private func textFields(_ view: NSView) -> [String] {
         visibleText(view)
     }
+}
+
+/// A card that scrolls away cancels its preview, which then loads when it shows again; a preview that failed waits for
+/// Reload Store.
+@Test @MainActor func storePreviewsFailOnlyForRealAndReloadRetriesThem() async throws {
+    let fixture = try ThemeGalleryFixture()
+    defer { fixture.close() }
+    let index = LocalPackageIndex(fixture: fixture)
+    let entry = try await index.add()
+    let store = try fixture.store()
+    defer { store.stop() }
+    let library = PackageLibrary(store: store, client: PackageStoreClient(packages: fixture.packages, indexURL: index.url))
+    let archive = index.url.deletingLastPathComponent().appending(path: "store-theme.tar.gz")
+    let moved = fixture.directory.appending(path: "store-theme.tar.gz")
+    try FileManager.default.moveItem(at: archive, to: moved)
+
+    let cancelled = Task { await library.loadPreview(entry) }
+    cancelled.cancel()
+    await cancelled.value
+    #expect(!library.failedPreviews.contains(entry.key))
+
+    await library.loadPreview(entry)
+    #expect(library.failedPreviews.contains(entry.key))
+    try FileManager.default.moveItem(at: moved, to: archive)
+    await library.loadPreview(entry)
+    #expect(library.previews[entry.key] == nil)
+
+    await library.loadStore(reload: true)
+    #expect(library.failedPreviews.isEmpty)
+    await library.loadPreview(entry)
+    #expect(library.previews[entry.key]?.theme?.light.bar.height == 31)
 }
