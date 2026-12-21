@@ -477,8 +477,7 @@ struct WidgetAppearance {
         shadowFrom = style.shadowFrom ?? defaults.shadowFrom ?? .content
         let size = style.fontSize ?? defaults.fontSize ?? 13
         let name = style.fontName ?? defaults.fontName ?? "system"
-        let weight = fontWeights.first { $0.name == style.fontWeight ?? defaults.fontWeight }?.weight ?? .regular
-        font = name == "system" ? .system(size: size, weight: weight) : .custom(name, size: size).weight(weight)
+        font = WidgetFont.font(name: name, size: size, weight: style.fontWeight ?? defaults.fontWeight ?? "regular")
     }
 }
 

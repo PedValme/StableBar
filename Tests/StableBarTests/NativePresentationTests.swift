@@ -710,13 +710,16 @@ func beforeMacOS27MenuBarItemsComeFromEachAppsOwnList(withMenuBarAgent: Bool) as
     let backingScale: CGFloat
     private let ownsStore: Bool
     let display: BarDisplay
+    /// Overrides the Mac's Reduce Motion setting, which CI's Macs may have on.
+    private let reduceMotion: Bool?
 
     init(configuration: Configuration, display: BarDisplay, width: CGFloat, workspaces: [Workspace] = [],
-         backingScale: CGFloat = 2, sharedStore: BarStore? = nil, appMenu: AppMenu = AppMenu()) {
+         backingScale: CGFloat = 2, sharedStore: BarStore? = nil, appMenu: AppMenu = AppMenu(), reduceMotion: Bool? = nil) {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         self.backingScale = backingScale
         self.display = display
+        self.reduceMotion = reduceMotion
         ownsStore = sharedStore == nil
         store = sharedStore ?? BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
                                         appMenu: appMenu)
@@ -738,6 +741,7 @@ func beforeMacOS27MenuBarItemsComeFromEachAppsOwnList(withMenuBarAgent: Bool) as
             .frame(width: width, height: geometry.inputHeight)
             .environment(\.colorScheme, .dark)
             .environment(\.displayScale, backingScale)
+            .transformEnvironment(\._accessibilityReduceMotion) { if let reduceMotion { $0 = reduceMotion } }
             .transaction { $0.disablesAnimations = true; $0.animation = nil }))
         host.frame = CGRect(origin: .zero, size: panel.frame.size)
         host.sizingOptions = []
@@ -758,10 +762,12 @@ func beforeMacOS27MenuBarItemsComeFromEachAppsOwnList(withMenuBarAgent: Bool) as
         panel.barGeometry = geometry
         panel.setFrame(CGRect(x: panel.frame.minX, y: top - geometry.inputHeight, width: panel.frame.width,
                               height: geometry.inputHeight), display: false)
+        let reduceMotion = reduceMotion
         host.rootView = AnyView(BarView(store: store, display: display, nativeDecorations: true)
             .frame(width: panel.frame.width, height: geometry.inputHeight)
             .environment(\.colorScheme, .dark)
             .environment(\.displayScale, backingScale)
+            .transformEnvironment(\._accessibilityReduceMotion) { if let reduceMotion { $0 = reduceMotion } }
             .transaction { $0.disablesAnimations = true; $0.animation = nil })
     }
 
