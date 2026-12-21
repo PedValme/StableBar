@@ -1,6 +1,5 @@
 import AppKit
 import Carbon.HIToolbox
-import CryptoKit
 import ImageIO
 
 /// Keeps the clipboard history for the palette: it checks the clipboard twice a second while the history is on, has
@@ -395,8 +394,6 @@ extension ClipboardHistoryFolder {
     /// The folder of the history kept for the configuration file `configuration`, inside `root`: bars started with
     /// different `--config` files each keep their own, and numbering their entries apart never mixes them up.
     init(configuration: URL, root: URL = Self.root) {
-        let path = configuration.resolvingSymlinksInPath().standardizedFileURL.path
-        url = root.appending(path: SHA256.hash(data: Data(path.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined(),
-                             directoryHint: .isDirectory)
+        url = root.appending(path: configurationKey(configuration), directoryHint: .isDirectory)
     }
 }

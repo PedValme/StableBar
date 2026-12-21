@@ -50,6 +50,8 @@ Skipped properties stay in the file, and edits made in the older version keep th
 
 The switch is off when iCloud Drive is off, when StableBar runs with a configuration opened with `--config`, or when `~/.config/stablebar` is already a link somewhere else, such as into your dotfiles. When two Macs save at once, iCloud Drive keeps the other version as a copy such as `config 2.json`: StableBar keeps loading `config.json`, and Settings names the copy until you delete it. With **Optimize Mac Storage**, macOS can remove the files' contents to save space; StableBar then waits for iCloud to download them when it reads them, and shows an error, as for any file it can't read, if the download fails. Use [screen setups](layout.md#screen-setups) or [profiles](#theme-tokens-and-automatic-profiles) for what differs between Macs.
 
+Some things stay on each Mac: what widget scripts and providers save in their [state folder](create-a-widget.md#keep-state-on-this-mac), package and source tokens, which are in the login Keychain, the [clipboard history](command-palette.md#clipboard-history), [floating notes](command-palette.md#floating-notes), and StableBar's permissions and preferences. A script that saves files in `CONFIG_DIR` instead shares them with your other Macs, and when two Macs write one at once, iCloud Drive keeps a copy such as `cache 2.json`.
+
 ## Modules, templates and overrides
 
 Split a setup into JSON files and load them from the main configuration:

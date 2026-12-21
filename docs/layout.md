@@ -133,4 +133,4 @@ A group's `shadowColor` draws a shadow behind its shape, as a widget's does, wit
 
 A `spacer` uses the remaining width. Place it between widgets to separate them without choosing a fixed gap. Widget styles accept `minWidth` and `maxWidth` in addition to a fixed `width`.
 
-The [interactive example](../examples/interactive/config.json) combines groups, an expanding spacer, constrained text that rolls to the new app's name, and all popup controls. Copy both files from `examples/interactive` into your configuration directory. Its controls update demo state in `.control-state` next to the configuration; they do not alter macOS settings. The app list opens the selected application.
+The [interactive example](../examples/interactive/config.json) combines groups, an expanding spacer, constrained text that rolls to the new app's name, and all popup controls. Copy both files from `examples/interactive` into your configuration directory. Its controls keep demo state in the bar's [state folder](create-a-widget.md#keep-state-on-this-mac); they do not alter macOS settings. The app list opens the selected application.

@@ -3,16 +3,16 @@ import Foundation
 import Observation
 import os
 
+/// The variables StableBar sets for each command, which neither `environment` nor event data can replace.
+let barVariables = ["NAME", "CONFIG_DIR", "STABLEBAR", "STABLEBAR_CONFIG", "STABLEBAR_STATE_DIR"]
+
 struct ScriptEvent: Sendable {
     var sender: String
     var environment: [String: String] = [:]
 
     func commandEnvironment(_ configured: [String: String], secret: @Sendable (String) -> String = packageSecret) async -> [String: String] {
         var variables = configured.mapValues { secretValue($0, secret: secret) }.merging(environment) { _, event in event }
-        variables["NAME"] = configured["NAME"]
-        variables["CONFIG_DIR"] = configured["CONFIG_DIR"]
-        variables["STABLEBAR"] = configured["STABLEBAR"]
-        variables["STABLEBAR_CONFIG"] = configured["STABLEBAR_CONFIG"]
+        for name in barVariables { variables[name] = configured[name] }
         variables["SENDER"] = sender
         return variables
     }
@@ -282,10 +282,7 @@ final class ScriptWidget {
 
     func start(provider: ProviderConfiguration, registry: DataSourceRegistry = .builtIn, environment: [String: String] = [:]) {
         var variables = environment.merging(provider.environment) { _, value in value }
-        variables["NAME"] = environment["NAME"]
-        variables["CONFIG_DIR"] = environment["CONFIG_DIR"]
-        variables["STABLEBAR"] = environment["STABLEBAR"]
-        variables["STABLEBAR_CONFIG"] = environment["STABLEBAR_CONFIG"]
+        for name in barVariables { variables[name] = environment[name] }
         guard let type = registry[provider.type] else {
             stop()
             error = "Unknown data source type: \(provider.type)."

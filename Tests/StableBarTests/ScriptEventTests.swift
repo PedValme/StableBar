@@ -215,13 +215,17 @@ import Testing
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     let url = directory.appending(path: "config.json")
     let configuration: [String: Any] = [
-        "environment": ["ROOT_ONLY": "root", "SHARED": "root", "NAME": "incorrect", "CONFIG_DIR": "incorrect", "STABLEBAR": "incorrect"],
+        "environment": ["ROOT_ONLY": "root", "SHARED": "root", "NAME": "incorrect", "CONFIG_DIR": "incorrect", "STABLEBAR": "incorrect",
+                        "STABLEBAR_STATE_DIR": "incorrect"],
         "widgets": [[
             "id": "environment", "type": "script", "position": "right", "interval": NSNull(),
             "events": ["custom"],
             "environment": ["SHARED": "widget", "NAME": "also incorrect", "CONFIG_DIR": "also incorrect",
-                            "STABLEBAR_CONFIG": "also incorrect", "INFO": "initial"],
-            "command": "printf '%s|%s|%s|%s|%s|%s|%s|%s' \"$ROOT_ONLY\" \"$SHARED\" \"$NAME\" \"$CONFIG_DIR\" \"$STABLEBAR\" \"$STABLEBAR_CONFIG\" \"$SENDER\" \"$INFO\""
+                            "STABLEBAR_CONFIG": "also incorrect", "STABLEBAR_STATE_DIR": "also incorrect", "INFO": "initial"],
+            "command": """
+                printf '%s|%s|%s|%s|%s|%s|%s|%s|%s|%s' "$ROOT_ONLY" "$SHARED" "$NAME" "$CONFIG_DIR" "$STABLEBAR" "$STABLEBAR_CONFIG" \
+                  "$STABLEBAR_STATE_DIR" "$([ -d "$STABLEBAR_STATE_DIR" ] && echo created)" "$SENDER" "$INFO"
+                """
         ]]
     ]
     try JSONSerialization.data(withJSONObject: configuration).write(to: url, options: .atomic)
@@ -230,26 +234,67 @@ import Testing
         store.stop()
         try? FileManager.default.removeItem(at: directory)
     }
+    let state = ScriptStateFolder(configuration: url, root: directory.appending(path: "State", directoryHint: .isDirectory))
+    store.widgetScripts.stateFolder = state
     store.configurationStore.reloadConfiguration()
     let script = try #require(store.widgetScripts.scripts["environment"])
-    let bar = "\(try #require(Bundle.main.executablePath))|\(url.path)"
+    let bar = "\(try #require(Bundle.main.executablePath))|\(url.path)|\(state.url.path)|created"
     let startup = "root|widget|environment|\(directory.path)|\(bar)|startup|initial"
-    for _ in 0..<100 {
-        if script.output.text == startup { break }
-        try await Task.sleep(for: .milliseconds(20))
-    }
-    #expect(script.output.text == startup)
+    try await awaitCondition { script.output.text == startup }
     store.widgetScripts.refreshScripts(for: "custom", environment: [
         "SHARED": "event", "NAME": "incorrect", "CONFIG_DIR": "incorrect", "STABLEBAR": "incorrect", "STABLEBAR_CONFIG": "incorrect",
-        "SENDER": "incorrect", "INFO": "quoted ' = value"
+        "STABLEBAR_STATE_DIR": "incorrect", "SENDER": "incorrect", "INFO": "quoted ' = value"
     ])
     let refreshed = "root|event|environment|\(directory.path)|\(bar)|custom|quoted ' = value"
-    for _ in 0..<100 {
-        if script.output.text == refreshed { break }
-        try await Task.sleep(for: .milliseconds(20))
-    }
-    #expect(script.output.text == refreshed)
+    try await awaitCondition { script.output.text == refreshed }
     #expect(script.error == nil)
+}
+
+@Test @MainActor func providersGetTheBarsStateFolderThatTheirEnvironmentCantReplace() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "config.json")
+    let configuration: [String: Any] = [
+        "environment": ["STABLEBAR_STATE_DIR": "incorrect"],
+        "providers": ["usage": [
+            "type": "command", "interval": 60, "environment": ["STABLEBAR_STATE_DIR": "also incorrect"],
+            "command": #"[ -d "$STABLEBAR_STATE_DIR" ] && printf '%s' "$STABLEBAR_STATE_DIR""#
+        ]],
+        "widgets": [["id": "reader", "type": "provider", "provider": "usage", "position": "right"]]
+    ]
+    try JSONSerialization.data(withJSONObject: configuration).write(to: url, options: .atomic)
+    let store = BarStore(configurationURL: url)
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    let state = ScriptStateFolder(configuration: url, root: directory.appending(path: "State", directoryHint: .isDirectory))
+    store.widgetScripts.stateFolder = state
+    store.configurationStore.reloadConfiguration()
+    let provider = try #require(store.widgetScripts.providers["usage"])
+    try await awaitCondition { provider.output.text == state.url.path }
+    #expect(provider.error == nil)
+}
+
+@Test @MainActor func aBarWhoseWidgetsRunNoCommandMakesNoStateFolder() throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "config.json")
+    let configuration: [String: Any] = ["widgets": [
+        ["id": "cpu", "type": "system", "position": "right"],
+        ["id": "label", "type": "text", "position": "left", "text": "Hello"]
+    ]]
+    try JSONSerialization.data(withJSONObject: configuration).write(to: url, options: .atomic)
+    let store = BarStore(configurationURL: url)
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    let state = ScriptStateFolder(configuration: url, root: directory.appending(path: "State", directoryHint: .isDirectory))
+    store.widgetScripts.stateFolder = state
+    store.configurationStore.reloadConfiguration()
+    try #require(store.widgetScripts.providers["system"] != nil)
+    #expect(!FileManager.default.fileExists(atPath: state.url.path))
 }
 
 @Test(arguments: [false, true]) @MainActor

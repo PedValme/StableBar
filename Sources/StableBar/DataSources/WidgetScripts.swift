@@ -27,6 +27,10 @@ final class WidgetScripts {
     private var visibleWidgets: [Int: Set<String>] = [:]
     private(set) var pauses: Set<PauseReason> = []
     var popupWidgetID: String?
+    /// Where this bar's commands keep state on this Mac, as `STABLEBAR_STATE_DIR`; none in tests and offscreen
+    /// drawings, so they leave the Mac's folder alone.
+    @ObservationIgnored var stateFolder: ScriptStateFolder?
+    @ObservationIgnored private var createdStateFolder = false
     private(set) var inspectedWidgetID: String?
     private(set) var inspectorOpen = false
     private var eventObservers: [NSObjectProtocol] = []
@@ -76,11 +80,7 @@ final class WidgetScripts {
         for name in usedProviders where providers[name] == nil {
             let script = ScriptWidget()
             let provider = next.providers[name]!
-            var environment = next.environment
-            environment["NAME"] = name
-            environment["CONFIG_DIR"] = store.configurationStore.configurationURL.deletingLastPathComponent().path
-            environment["STABLEBAR"] = Bundle.main.executablePath
-            environment["STABLEBAR_CONFIG"] = store.configurationStore.sharedConfigurationURL.path
+            let environment = barEnvironment(next.environment, name: name, runsCommand: provider.command != nil)
             if let events = store.registry[provider.type]?.events, !events.isEmpty {
                 script.onOutputChange = { [weak self, weak script] previous, output in
                     for event in events {
@@ -249,13 +249,27 @@ final class WidgetScripts {
         return false
     }
 
-    private func commandEnvironment(_ widget: WidgetConfiguration, configuration: Configuration) -> [String: String] {
-        guard let store else { return [:] }
-        var environment = configuration.environment.merging(widget.environment) { _, widget in widget }
-        environment["NAME"] = widget.id
+    private func commandEnvironment(_ widget: WidgetConfiguration, configuration: Configuration,
+                                    runsCommand: Bool = true) -> [String: String] {
+        guard store != nil else { return [:] }
+        return barEnvironment(configuration.environment.merging(widget.environment) { _, widget in widget }, name: widget.id,
+                              runsCommand: runsCommand)
+    }
+
+    /// `environment` with the `barVariables` set for the widget or provider `name`. The state folder is created the
+    /// first time a command is about to run, so a bar whose widgets run none makes no folder.
+    private func barEnvironment(_ environment: [String: String], name: String, runsCommand: Bool) -> [String: String] {
+        guard let store else { return environment }
+        var environment = environment
+        environment["NAME"] = name
         environment["CONFIG_DIR"] = store.configurationStore.configurationURL.deletingLastPathComponent().path
         environment["STABLEBAR"] = Bundle.main.executablePath
         environment["STABLEBAR_CONFIG"] = store.configurationStore.sharedConfigurationURL.path
+        environment["STABLEBAR_STATE_DIR"] = nil
+        if runsCommand, let stateFolder {
+            if !createdStateFolder { createdStateFolder = (try? stateFolder.create()) != nil }
+            environment["STABLEBAR_STATE_DIR"] = stateFolder.url.path
+        }
         return environment
     }
 
@@ -307,7 +321,8 @@ final class WidgetScripts {
         guard let store, store.barEditing.allowsWidgetActions else { return Task {} }
         let id = UUID()
         let script = scripts[widget.id]
-        let environment = commandEnvironment(widget, configuration: store.configuration!)
+        let runsCommand = if case .command = action { true } else { false }
+        let environment = commandEnvironment(widget, configuration: store.configuration!, runsCommand: runsCommand)
         let previous = actionTails[widget.id]?.task
         let task = Task {
             await previous?.value

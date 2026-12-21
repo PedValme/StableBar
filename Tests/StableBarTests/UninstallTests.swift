@@ -191,6 +191,13 @@ private let app = URL(filePath: "/Applications/StableBar.app", directoryHint: .i
     #expect(UninstallSnapshot.files(home: home, bundleID: "org.stablebar.app").map(\.path) == [caches.path, storage.path])
 }
 
+@Test func uninstallDeletesWhatWidgetScriptsKeptOnThisMac() throws {
+    let home = try temporaryDirectory()
+    let state = home.appending(path: "Library/Application Support/StableBar/State", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: state, withIntermediateDirectories: true)
+    #expect(UninstallSnapshot.files(home: home, bundleID: "org.stablebar.app").map(\.path) == [state.path])
+}
+
 @Test func uninstallFindsAHomebrewInstall() throws {
     let prefix = try temporaryDirectory()
     let caskroom = prefix.appending(path: "Caskroom", directoryHint: .isDirectory)

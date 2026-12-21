@@ -1,5 +1,4 @@
 import Foundation
-import CryptoKit
 
 struct RuntimeRequest: Codable {
     enum Action: String, Codable {
@@ -109,8 +108,6 @@ final class RuntimeControl {
     }
 
     private static func name(_ url: URL) -> String {
-        let path = url.resolvingSymlinksInPath().standardizedFileURL.path
-        let hash = SHA256.hash(data: Data(path.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
-        return "com.stablebar.control.\(getuid()).\(hash)"
+        "com.stablebar.control.\(getuid()).\(configurationKey(url))"
     }
 }

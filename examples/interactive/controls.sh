@@ -1,6 +1,6 @@
 #!/bin/zsh
 
-state="$CONFIG_DIR/.control-state"
+state="${STABLEBAR_STATE_DIR:-$CONFIG_DIR}/control-state"
 case "$1" in
     level|enabled|mode|note)
         mkdir -p "$state"

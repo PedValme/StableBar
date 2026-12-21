@@ -363,7 +363,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let quitHistory: QuitHistory
 
     convenience init(configurationURL: URL) {
-        self.init(store: BarStore(configurationURL: configurationURL), quitHistory: .standard)
+        let store = BarStore(configurationURL: configurationURL)
+        store.widgetScripts.stateFolder = ScriptStateFolder(configuration: configurationURL)
+        self.init(store: store, quitHistory: .standard)
     }
 
     /// `quitHistory` defaults to none so a test that quits a delegate leaves the Mac's quit history alone.

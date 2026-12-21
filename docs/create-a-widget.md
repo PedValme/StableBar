@@ -45,6 +45,17 @@ Commands have a 10-second timeout by default. Set a widget's `timeout` to anothe
 
 Commands must finish; do not start background daemons from widget scripts. Timeout, cancellation, and shutdown kill the command's process group and direct process. A descendant that deliberately starts another session or process group can outlive it, but cannot hold the widget's output pipe open past its timeout.
 
+## Keep state on this Mac
+
+A script that keeps something between runs, such as what it last fetched or the choice made in its popup, saves it in `STABLEBAR_STATE_DIR`, not beside the configuration:
+
+```sh
+state=${STABLEBAR_STATE_DIR:-$CONFIG_DIR}
+printf '%s' "$VALUE" > "$state/my-widget-choice"
+```
+
+The folder is in `~/Library/Application Support/StableBar/State`, and StableBar creates it before the command runs. Each configuration file a bar starts with has its own folder, so a bar opened with `--config` keeps its state apart, and a [screen setup](layout.md#screen-setups)'s own bar uses its main bar's. Every widget and provider of a bar shares the folder, so start file names with the widget's or package's name. Moving the configuration, as turning [Sync with iCloud](configuration.md#sync-across-macs) on or off does, starts a new, empty folder. The folder stays on this Mac when Sync with iCloud shares the configuration folder, and [Uninstall](getting-started.md#uninstall) deletes it. Older StableBar releases don't set the variable, so the fallback to `CONFIG_DIR` above keeps the script working there.
+
 ## Script events
 
 Add `events` to a script widget to refresh it on named events, alongside its interval. Set `"interval": null` to run once at startup and then only on events or after a click action. Omitting the interval keeps the default 30-second polling. Numeric intervals must be greater than zero. StableBar knows these events:
@@ -101,6 +112,7 @@ Commands inherit your login shell's environment, then top-level `environment`, t
 | `CONFIG_DIR` | Directory containing the main configuration; event data cannot replace it |
 | `STABLEBAR` | Path of the running StableBar executable; event data cannot replace it |
 | `STABLEBAR_CONFIG` | Path of the configuration file the bar was started with, which the [command line](command-line.md) uses when `--config` isn't given; event data cannot replace it |
+| `STABLEBAR_STATE_DIR` | Folder on this Mac for what the bar's commands save between runs; see [Keep state on this Mac](#keep-state-on-this-mac); event data cannot replace it |
 | `SENDER` | `startup`, `routine`, the subscribed event name, `action` after an action completes, or a mouse event below |
 | `INFO` | For StableBar's events, as the table above lists; for a trigger, its `INFO` value; otherwise the distributed notification's JSON payload when available, with dates as ISO 8601 strings and without values JSON can't hold, such as data |
 | `SID` | Display number for pointer actions and workspace events |
