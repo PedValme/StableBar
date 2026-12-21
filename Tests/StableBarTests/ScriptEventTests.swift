@@ -276,6 +276,32 @@ import Testing
     #expect(provider.error == nil)
 }
 
+@Test @MainActor func aScriptThatKeepsRunningGetsItsStateFolderOnceItCanBeCreated() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let url = directory.appending(path: "config.json")
+    let configuration: [String: Any] = ["widgets": [[
+        "id": "saver", "type": "script", "position": "right", "interval": NSNull(), "events": ["custom"],
+        "command": #"[ -d "$STABLEBAR_STATE_DIR" ] && echo "$SENDER found" || echo "$SENDER missing""#
+    ]]]
+    try JSONSerialization.data(withJSONObject: configuration).write(to: url, options: .atomic)
+    // A file where the folder's parent belongs keeps it from being created.
+    let root = directory.appending(path: "State")
+    try Data().write(to: root)
+    let store = BarStore(configurationURL: url)
+    defer {
+        store.stop()
+        try? FileManager.default.removeItem(at: directory)
+    }
+    store.widgetScripts.stateFolder = ScriptStateFolder(configuration: url, root: root)
+    store.configurationStore.reloadConfiguration()
+    let script = try #require(store.widgetScripts.scripts["saver"])
+    try await awaitCondition { script.output.text == "startup missing" }
+    try FileManager.default.removeItem(at: root)
+    store.widgetScripts.refreshScripts(for: "custom")
+    try await awaitCondition { script.output.text == "custom found" }
+}
+
 @Test @MainActor func aBarWhoseWidgetsRunNoCommandMakesNoStateFolder() throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

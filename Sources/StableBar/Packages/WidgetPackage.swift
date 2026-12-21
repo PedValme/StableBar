@@ -225,7 +225,7 @@ func validatePackagePath(_ url: URL, inside directory: URL) throws {
 
 /// `resolvingSymlinksInPath()` for a path that may not exist yet, which Foundation leaves unresolved:
 /// resolves the nearest existing ancestor and appends the missing components.
-private func resolvingSymlinks(_ url: URL) -> URL {
+func resolvingSymlinks(_ url: URL) -> URL {
     var existing = url.standardizedFileURL
     var missing: [String] = []
     while existing.path != "/", (try? FileManager.default.attributesOfItem(atPath: existing.path)) == nil {

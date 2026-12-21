@@ -10,10 +10,20 @@ struct ScriptEvent: Sendable {
     var sender: String
     var environment: [String: String] = [:]
 
+    /// The variables for one run of a command, whose state folder it creates: a script that keeps running gets it back
+    /// after it was deleted or couldn't be created, and a bar that runs no command makes none.
     func commandEnvironment(_ configured: [String: String], secret: @Sendable (String) -> String = packageSecret) async -> [String: String] {
         var variables = configured.mapValues { secretValue($0, secret: secret) }.merging(environment) { _, event in event }
         for name in barVariables { variables[name] = configured[name] }
         variables["SENDER"] = sender
+        if let state = variables["STABLEBAR_STATE_DIR"] {
+            do {
+                try ScriptStateFolder(url: URL(filePath: state, directoryHint: .isDirectory)).create()
+            } catch {
+                // The command still gets the path: without it, a script would fall back to the synced folder.
+                ScriptStateFolder.logger.error("The state folder couldn't be created: \(error.localizedDescription, privacy: .public)")
+            }
+        }
         return variables
     }
 }

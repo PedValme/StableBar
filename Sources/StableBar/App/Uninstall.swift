@@ -51,14 +51,15 @@ struct UninstallSnapshot: Equatable {
 
     static func files(home: URL, bundleID: String) -> [URL] {
         ["Library/Caches/\(bundleID)", "Library/Caches/\(bundleID).sparkle", "Library/Caches/StableBar", "Library/HTTPStorages/\(bundleID)",
-         "Library/Application Support/StableBar/Clipboard", "Library/Application Support/StableBar/State"]
+         "Library/Application Support/StableBar/Clipboard"]
             .map { home.appending(path: $0, directoryHint: .isDirectory) }
             .filter { FileManager.default.fileExists(atPath: $0.path) }
     }
 
-    /// What a bar writes as it quits, which can appear after the snapshot, so uninstalling removes it either way.
+    /// What a bar and its scripts write until it has quit, which can appear after the snapshot, so uninstalling removes
+    /// it either way.
     static func writtenWhileQuitting(home: URL) -> [URL] {
-        [home.appending(path: "Library/Application Support/StableBar/Quits", directoryHint: .isDirectory)]
+        ["Quits", "State"].map { home.appending(path: "Library/Application Support/StableBar/\($0)", directoryHint: .isDirectory) }
     }
 
     static let caskrooms = ["/opt/homebrew/Caskroom", "/usr/local/Caskroom"].map { URL(filePath: $0, directoryHint: .isDirectory) }

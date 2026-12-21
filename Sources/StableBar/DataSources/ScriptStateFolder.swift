@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import os
 
 /// The folder where one bar's scripts and providers keep what they save between runs, given to them as
 /// `STABLEBAR_STATE_DIR`. It stays on this Mac: Sync with iCloud shares the configuration folder, and Macs that rewrite
@@ -8,7 +9,11 @@ struct ScriptStateFolder: Sendable {
     static let root = FileManager.default.homeDirectoryForCurrentUser
         .appending(path: "Library/Application Support/StableBar/State", directoryHint: .isDirectory)
 
+    static let logger = Logger(subsystem: "org.stablebar.app", category: "scripts")
+
     let url: URL
+
+    init(url: URL) { self.url = url }
 
     /// The folder of the bar started with the configuration file `configuration`, so bars opened with other `--config`
     /// files keep theirs apart, and a screen setup's own bar shares its main bar's.
@@ -23,8 +28,8 @@ struct ScriptStateFolder: Sendable {
 }
 
 /// A name for the configuration file `url` that stays the same however the file is reached, such as through the link
-/// Sync with iCloud leaves at `~/.config/stablebar`.
+/// Sync with iCloud leaves at `~/.config/stablebar`, and before the first launch creates it.
 func configurationKey(_ url: URL) -> String {
-    let path = url.resolvingSymlinksInPath().standardizedFileURL.path
+    let path = resolvingSymlinks(url).standardizedFileURL.path
     return SHA256.hash(data: Data(path.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
 }

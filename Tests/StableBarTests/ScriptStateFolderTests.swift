@@ -20,10 +20,13 @@ import Testing
     defer { try? FileManager.default.removeItem(at: directory) }
     let target = directory.appending(path: "iCloud/StableBar", directoryHint: .isDirectory)
     try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-    try Data("{}".utf8).write(to: target.appending(path: "config.json"))
     let link = directory.appending(path: "stablebar")
     try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
     let root = directory.appending(path: "State", directoryHint: .isDirectory)
+    // At the first launch, the bar has yet to create its configuration file.
+    let atFirstLaunch = ScriptStateFolder(configuration: link.appending(path: "config.json"), root: root).url
+    try Data("{}".utf8).write(to: target.appending(path: "config.json"))
+    #expect(atFirstLaunch == ScriptStateFolder(configuration: link.appending(path: "config.json"), root: root).url)
     #expect(ScriptStateFolder(configuration: link.appending(path: "config.json"), root: root).url
         == ScriptStateFolder(configuration: target.appending(path: "config.json"), root: root).url)
 }

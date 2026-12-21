@@ -147,7 +147,7 @@ Your own scripts aren't in these numbers: each runs as its own program, and cost
 
 ## How do I uninstall StableBar?
 
-Use **Settings → General → Uninstall → Uninstall…**, which lists each step before it starts. It turns off the menu bar auto-hide that StableBar turned on, removes it from Open at login, resets its permissions, deletes its caches, its preferences, the clipboard history it saved and what widget scripts saved on this Mac, and moves the app to the Trash.
+Use **Settings → General → Uninstall → Uninstall…**, which lists each step before it starts. It turns off the menu bar auto-hide that StableBar turned on, removes it from Open at login, resets its permissions, deletes its caches, its preferences, the clipboard history it saved and what widget scripts saved in their state folder, and moves the app to the Trash.
 
 Your `~/.config/stablebar` folder, with your configuration, scripts and packages, stays unless you check **Also move ~/.config/stablebar to the Trash**.
 
