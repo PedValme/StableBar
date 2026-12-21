@@ -22,6 +22,9 @@ struct AgentSession: Identifiable, Equatable {
     var host: AgentHost?
     /// The terminal the agent runs in, such as /dev/ttys003, to find its tab.
     var tty: String?
+    /// The Rex pane ID (`REX_BLOCK`) and binary folder (`REX_BIN_DIR`) when the agent runs in Rex.
+    var rexBlock: String?
+    var rexBinDir: String?
     /// Opens its thread in the app it runs in, as T3 Code links to its threads.
     var link: URL?
     /// The T3 Code thread it runs in.
@@ -243,7 +246,9 @@ final class AgentSessions {
     func jump(to session: AgentSession) {
         store?.popup.close()
         if let link = session.link { NSWorkspace.shared.open(link) }
-        if let tty = session.tty { Task { await AgentTerminalTab.select(tty, host: session.host) } }
+        if session.tty != nil || session.rexBlock != nil {
+            Task { await AgentTerminalTab.select(session.tty, host: session.host, rexBlock: session.rexBlock, rexBinDir: session.rexBinDir) }
+        }
         guard let host = session.host else { return }
         let pid = host.pid
         let activate: @MainActor @Sendable () -> Void = { _ = NSRunningApplication(processIdentifier: pid)?.activate() }
@@ -298,6 +303,8 @@ final class AgentSessions {
                 $0.cwd = event.cwd
                 $0.project = project
                 $0.branch = request.branch
+                if let rexBlock = request.rexBlock, !rexBlock.isEmpty { $0.rexBlock = rexBlock }
+                if let rexBinDir = request.rexBinDir, !rexBinDir.isEmpty { $0.rexBinDir = rexBinDir }
             }
             return
         }
@@ -307,6 +314,8 @@ final class AgentSessions {
         session.thread = request.t3Thread
         session.awaitsThread = request.t3Thread != nil
         session.delegated = request.delegated ?? false
+        if let rexBlock = request.rexBlock, !rexBlock.isEmpty { session.rexBlock = rexBlock }
+        if let rexBinDir = request.rexBinDir, !rexBinDir.isEmpty { session.rexBinDir = rexBinDir }
         if let app = Self.app(among: processes) {
             session.host = AgentHost(pid: app.processIdentifier, bundleID: app.bundleIdentifier!, name: app.localizedName ?? app.bundleIdentifier!)
         }
@@ -543,10 +552,35 @@ final class AgentSessions {
         return chain
     }
 
-    /// The regular app among `processes`, nearest first, such as the terminal an agent runs in.
+    /// The regular app among `processes`, nearest first, such as the terminal an agent runs in. Falls back to Rex.app
+    /// when a pane descends from the headless Rex Server daemon (`com.superlogical.rex.server`).
     static func app(among processes: [(pid: pid_t, name: String)]) -> NSRunningApplication? {
-        processes.lazy.compactMap { NSRunningApplication(processIdentifier: $0.pid) }
-            .first { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }
+        if let app = processes.lazy.compactMap({ NSRunningApplication(processIdentifier: $0.pid) })
+            .first(where: { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }) {
+            return app
+        }
+        if processes.contains(where: { $0.name == "rex" && enclosingBundleID(of: $0.pid) == "com.superlogical.rex.server" }) {
+            return NSRunningApplication.runningApplications(withBundleIdentifier: "com.superlogical.rex").first
+        }
+        return nil
+    }
+
+    /// Bundle identifier of the `.app` bundle containing `pid`'s executable, for background daemons `NSRunningApplication`
+    /// doesn't list.
+    private static func enclosingBundleID(of pid: pid_t) -> String? {
+        var buffer = [UInt8](repeating: 0, count: Int(MAXPATHLEN))
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        return bundleID(forExecutablePath: String(decoding: buffer.prefix(Int(length)), as: UTF8.self))
+    }
+
+    nonisolated static func bundleID(forExecutablePath path: String) -> String? {
+        var url = URL(filePath: path)
+        while url.path != "/" {
+            if url.pathExtension == "app" { return Bundle(url: url)?.bundleIdentifier }
+            url = url.deletingLastPathComponent()
+        }
+        return nil
     }
 
     private func watchAgent(_ pid: pid_t, session: String) {

@@ -515,6 +515,38 @@ private let app = "/Applications/StableBar.app/Contents/MacOS/StableBar"
     #expect(AgentTerminalTab.weztermPane(on: "/dev/ttys004", in: panes) == 3)
 }
 
+@Test func rexBlockLocationAndLocalAppClientReadFromCLIJSON() {
+    let inspected = Data(#"{"session_id":"session:s1","block":{"block_id":"block:b1","window_id":"window:w1"}}"#.utf8)
+    let location = AgentTerminalTab.rexBlockLocation(from: inspected)
+    #expect(location?.sessionID == "session:s1")
+    #expect(location?.windowID == "window:w1")
+
+    let clients = Data(#"""
+        {"clients":[
+          {"client_id":"client:cli","connection_state":"connected","info":{"kind":"cli"},"principal":{"pid":100}},
+          {"client_id":"client:remote","connection_state":"connected","info":{"kind":"app"},"principal":{"pid":200}},
+          {"client_id":"client:local","connection_state":"connected","info":{"kind":"app"},"principal":{"pid":300}}
+        ]}
+        """#.utf8)
+    #expect(AgentTerminalTab.rexAppClient(in: clients, pid: 300) == "client:local")
+    #expect(AgentTerminalTab.rexAppClient(in: clients, pid: 999) == nil)
+}
+
+@Test func enclosingBundleIDFindsDaemonAppBundle() throws {
+    let root = FileManager.default.temporaryDirectory.appending(path: "rex-bundle-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let macOS = root.appending(path: "Rex Server.app/Contents/MacOS")
+    try FileManager.default.createDirectory(at: macOS, withIntermediateDirectories: true)
+    let plist = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+        <plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.superlogical.rex.server</string></dict></plist>
+        """
+    try plist.write(to: root.appending(path: "Rex Server.app/Contents/Info.plist"), atomically: true, encoding: .utf8)
+    #expect(AgentSessions.bundleID(forExecutablePath: macOS.appending(path: "rex").path) == "com.superlogical.rex.server")
+    #expect(AgentSessions.bundleID(forExecutablePath: "/usr/bin/zsh") == nil)
+}
+
 @Test func theWindowAnAgentWasPromptedInIsItsAppsFocusedOne() {
     func window(_ id: Int, _ bundleID: String, focused: Bool = false) -> WorkspaceWindow {
         WorkspaceWindow(id: id, title: "", app: WorkspaceApp(workspace: "", name: "", bundleID: bundleID), isFocused: focused)
