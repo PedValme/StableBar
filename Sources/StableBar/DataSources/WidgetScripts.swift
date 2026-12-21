@@ -1,8 +1,10 @@
 import Foundation
 import Observation
+import os
 
 @MainActor @Observable
 final class WidgetScripts {
+    private static let logger = Logger(subsystem: "org.stablebar.app", category: "scripts")
     private weak var store: BarStore?
     var actionErrors: [String: String] = [:]
     var scripts: [String: ScriptWidget] = [:]
@@ -267,7 +269,16 @@ final class WidgetScripts {
         environment["STABLEBAR_CONFIG"] = store.configurationStore.sharedConfigurationURL.path
         environment["STABLEBAR_STATE_DIR"] = nil
         if runsCommand, let stateFolder {
-            if !createdStateFolder { createdStateFolder = (try? stateFolder.create()) != nil }
+            if !createdStateFolder {
+                do {
+                    try stateFolder.create()
+                    createdStateFolder = true
+                } catch {
+                    // The command still gets the path: without it, a script would fall back to the synced folder. Its
+                    // own failed write shows on the widget, and the next command tries again.
+                    Self.logger.error("The state folder couldn't be created: \(error.localizedDescription, privacy: .public)")
+                }
+            }
             environment["STABLEBAR_STATE_DIR"] = stateFolder.url.path
         }
         return environment
