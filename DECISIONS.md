@@ -78,7 +78,7 @@ Add an entry when a pull request sets a rule, a policy or a choice not to do som
   keys are refused, including legacy `customization` and `removedWidgets`; an empty `widgets` list
   is ignored. Screenshots, includes and extra files are refused. At the root and in every profile,
   `bar` must be a literal object with only `height`, `margin`, `inset`, `spacing`, `background`,
-  `style`, `divider`, `notchWidth`, `notchSpacing`, `fillNotch`, `popupOffset`, `glass`, `followsWallpaper` and
+  `style`, `divider`, `notchWidth`, `notchSpacing`, `fillNotch`, `popupOffset`, `glass`, `flow`, `followsWallpaper` and
   `textFollowsBackground`. Inside `bar`,
   numbers must be literal; colors may use tokens or settings with `choices`. Free-text string settings under
   `bar` are refused, and references cannot supply the `bar` object or its keys. This keeps links

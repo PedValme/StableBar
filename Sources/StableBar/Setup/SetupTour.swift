@@ -441,6 +441,16 @@ struct SetupTourView: View {
                         .clipped()
                         .opacity(staged ? 1 : 0)
                 }
+                if departed != nil, let look = session.store.configuration?.look(on: ScreenKind(display)) {
+                    // The bar's own strip, which the demo's widgets arrive on.
+                    Color.clear
+                        .modifier(BarSurface(store: session.store, settings: look.bar, kind: ScreenKind(display)))
+                        .padding(.horizontal, look.bar.horizontalMargin)
+                        .padding(.vertical, look.bar.verticalMargin)
+                        .environment(\.colorScheme, look.bar.colorScheme(menuBar: stageMenuBarScheme, system: macScheme))
+                        .environment(\.barPreview, true)
+                        .opacity(1 - demo.clearing(trying: demoLooks.count))
+                }
                 BarView(store: session.store, display: flown ? display : BarDisplay(id: display.id, isBuiltIn: display.isBuiltIn, isMain: display.isMain,
                                                                                  notch: notch.map { (pose.width - $0) / 2...(pose.width + $0) / 2 },
                                                                                  isPortrait: display.isPortrait), preview: true)
@@ -450,6 +460,7 @@ struct SetupTourView: View {
                     .mask {
                         LinearGradient(colors: [.black, .clear], startPoint: UnitPoint(x: widgets * 1.25 - 0.25, y: 0),
                                        endPoint: UnitPoint(x: widgets * 1.25, y: 0))
+                            .padding(-FlowSurface.margin)
                     }
                 LinearGradient(stops: [.init(color: .clear, location: 0.4), .init(color: Self.warm, location: 0.5), .init(color: .clear, location: 0.6)],
                                startPoint: UnitPoint(x: widgets * 1.25 - 0.625, y: 0), endPoint: UnitPoint(x: widgets * 1.25 + 0.375, y: 0))
@@ -457,7 +468,8 @@ struct SetupTourView: View {
                     .opacity(widgets > 0 && widgets < 1 ? 0.7 : 0)
             }
             .frame(width: pose.width, height: bar.height)
-            .clipShape(RoundedRectangle(cornerRadius: staged ? 14 : 0))
+            // In flight, there's room around the bar for the shadow it casts in its place.
+            .clipShape(RoundedRectangle(cornerRadius: staged ? 14 : 0).inset(by: staged ? 0 : -FlowSurface.margin))
             .overlay(RoundedRectangle(cornerRadius: staged ? 14 : 0).pixelBorder(.white.opacity(staged ? 0.18 : 0), width: 1))
             .shadow(color: glass.shadow.opacity(staged ? 0.45 : 0), radius: 35, y: 15)
             .scaleEffect(x: 1, y: intro.open)

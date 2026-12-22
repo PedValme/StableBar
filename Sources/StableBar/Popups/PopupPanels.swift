@@ -191,7 +191,8 @@ struct PopupShadowView: View {
 /// The height a popup draws at, which animates inside its window; nil fills the window, as a popup resized by hand does.
 @MainActor @Observable
 final class PopupSize {
-    var height: CGFloat?
+    var height: CGFloat? { didSet { onChange?() } }
+    @ObservationIgnored var onChange: (() -> Void)?
     /// The popup is as tall as its content, which then has nothing to scroll.
     var followsContent = false
     /// When set, `PopupView` hugs its content up to this height in the same layout pass while an inner spring moves,

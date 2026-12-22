@@ -46,7 +46,7 @@ struct SetupDemo: View {
     private var time: Double { timeline.time }
     private var glass: GlassPalette { GlassPalette(colorScheme) }
     /// The light that clears the widgets as the first theme replaces them.
-    private var clearing: Double { looks.isEmpty ? timeline.ownWipe : timeline.wipe(SetupDemoTimeline.looks[0]) }
+    private var clearing: Double { timeline.clearing(trying: looks.count) }
     /// The blueprint, fading once the widgets are in.
     private var drafted: Double { 1 - Self.easeInOut.value(at: progress(time, 4.5, 0.72)) }
     /// The click whose popup is open, if any.
@@ -388,6 +388,7 @@ struct SetupDemo: View {
                 if let to { card(to, in: rect, radius: radius, shown: morphed, wipe: morphed, showing: true) }
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
             // The stage bar draws the light that shows the person's own bar.
             if to != nil { light(morphed) }
         }

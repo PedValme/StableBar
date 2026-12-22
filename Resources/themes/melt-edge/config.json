@@ -11,6 +11,8 @@
     "critical": "#ff857e"
   },
   "bar": {
+    "flow": true,
+    "textFollowsBackground": true,
     "height": 38,
     "margin": 0,
     "inset": 16,

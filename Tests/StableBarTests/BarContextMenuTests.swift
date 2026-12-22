@@ -69,6 +69,19 @@ import Testing
     #expect(titles.contains("Quit StableBar"), "The bar's own commands follow: \(titles)")
 }
 
+/// Clear paints nothing behind its widgets, and neither does Melt, whose own window draws its strip.
+@Test @MainActor func aRightClickBesideTheWidgetsOfASeeThroughBarOpensTheBarsMenu() async throws {
+    let fixture = try ThemeGalleryFixture(#"{"theme":{"id":"clear"},"widgets":[]}"#)
+    defer { fixture.close() }
+    let store = try fixture.store()
+    defer { store.stop() }
+    let bar = HostedBar(store: store)
+    defer { bar.window.close() }
+    bar.host.layoutSubtreeIfNeeded()
+
+    #expect(bar.menu(at: CGPoint(x: 300, y: 18)).contains("Try Themes…"))
+}
+
 /// A menu bar item of `owner`'s, with a one-row menu if `hasMenu`, as Accessibility reports it.
 private final class FakeMenuBarItem: @unchecked Sendable {
     let owner: pid_t

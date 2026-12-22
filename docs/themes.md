@@ -67,7 +67,7 @@ Links accept `tokens`, `defaults`, `popupDefaults`, `groupDefaults`, `roles`, `w
 empty `widgets` list is ignored. Includes, screenshots and extra files are refused. At the root and
 in every profile, `bar` must be an object written out with only `height`, `margin`, `marginHorizontal`, `marginVertical`, `inset`,
 `spacing`, `background`, `style`, `divider`, `notchWidth`, `notchSpacing`, `fillNotch`, `popupOffset`,
-`followsWallpaper`, `textFollowsBackground` and `glass`, whose `transparency` uses 0…1.
+`followsWallpaper`, `textFollowsBackground`, `flow` and `glass`, whose `transparency` uses 0…1.
 Colors inside it may use tokens or settings with `choices`; free-text string settings under `bar`
 are refused. Every numeric value under `bar`, including nested styles, states and gradients, must
 be a finite JSON number literal within its permitted range; references that can supply numbers are
@@ -148,7 +148,13 @@ Glass in a background window renders flat, without refraction. StableBar's bar a
 
 ## Melt
 
-With the bar at the top edge, Melt and Melt Edge draw the strip, its tooltips, its popups and the Workspaces widget's window previews as one sheet of Liquid Glass. Each grows out of the strip under its widget or cell, follows the pointer from widget to widget, and melts back into the strip when it closes. Pinning a popup, or resizing it by hand, lifts it off the strip into a window of its own. On the bottom edge and while you edit the bar, they draw a strip and popups like any other theme. A screen with a theme of its own draws the sheet only if that theme is Melt or Melt Edge, and a copy saved with **Save as Theme…** draws a strip and popups like any other theme.
+With the bar at the top edge, Melt and Melt Edge draw the strip, its tooltips, its popups and the Workspaces widget's window previews as one sheet of Liquid Glass. Each grows out of the strip under its widget or cell, follows the pointer from widget to widget, and melts back into the strip when it closes. Pinning a popup, or resizing it by hand, lifts it off the strip into a window of its own. On the bottom edge they draw a strip and popups like any other theme. The bar and its popups are dark whatever the system's appearance.
+
+The two themes turn the sheet on with `bar.flow`, so a copy saved with **Save as Theme…**, or a theme or bar link made from one, draws it too. A theme of your own can set it as well:
+
+```json
+"bar": { "flow": true }
+```
 
 The dark that clears into the glass takes the bar's **Background** color in **Settings → Appearance**, or the first color of a gradient; with no background, only the glass shows. The glass moves with springs of its own at every `bar.motion` but `none`. With `none`, with **Morph between popups** (`bar.morphPopups`) off or with Reduce motion on, tooltips, popups and previews open below the strip as in other themes. With Reduce transparency on, or before macOS 26, the glass is solid black.
 

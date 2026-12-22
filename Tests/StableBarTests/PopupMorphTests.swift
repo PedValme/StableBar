@@ -274,6 +274,57 @@ struct PopupMorphTests {
         try await awaitCondition { firstCard == nil && secondCard == nil }
     }
 
+    /// A popup on Melt's tongue stays in view as it grows, and content on springs of its own takes the tongue along.
+    @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "A Mac with Reduce Motion on has no tongue"))
+    func aPopupThatGrowsOnMeltsTongueStaysInView() async throws {
+        let configuration = try JSONDecoder().decode(Configuration.self, from: Data(#"""
+        {"widgets":[{"id":"clock","type":"text","text":"Clock","position":"right","popup":{"style":{"width":300},"layout":{"type":"text","text":"Noon"}}}]}
+        """#.utf8))
+        let springs = SpringClock(manual: true)
+        var presented: PopupPanel?
+        let popup = WidgetPopup(present: { panel, _ in presented = panel }, springClock: springs)
+        let store = BarStore(configurationURL: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), popup: popup)
+        store.configuration = configuration
+        store.barPresentation.preparePresentations()
+        defer { store.stop() }
+        let bar = OffscreenBar(configuration: configuration,
+                               display: BarDisplay(id: 1, isBuiltIn: false, isMain: true, notch: nil), width: 1000, sharedStore: store)
+        defer { bar.close() }
+        await bar.settle()
+        let flow = FlowTooltip(clock: springs)
+        bar.panel.flow = flow
+        flow.place(behind: bar.panel, store: store, settings: configuration.bar)
+        let widget = configuration.widgets[0]
+        popup.open(try #require(widget.popup), widget: widget, defaults: configuration.defaults, store: store,
+                   anchor: try #require(bar.anchors(widget.id).first), onHover: true)
+        defer { popup.close() }
+        let panel = try #require(presented)
+        let content = panel.contentView!, host = content.subviews[0]
+        /// The part of the popup the tongue shows, from the top of its window.
+        func shown() throws -> CGRect { try #require(host.layer?.mask).frame }
+        #expect(content.alphaValue == 0)
+        springs.advance(3)
+        let opened = panel.frame.height
+        #expect(content.alphaValue == 1)
+        #expect(try shown() == host.bounds)
+
+        store.widgetScripts.actionErrors[widget.id] = Array(repeating: "A longer answer", count: 20).joined(separator: "\n")
+        try await awaitCondition {
+            content.layoutSubtreeIfNeeded()
+            return panel.frame.height > opened * 2
+        }
+        #expect(try shown() == CGRect(x: 0, y: 0, width: 300, height: opened))
+        springs.advance(1.0 / 60)
+        #expect(content.alphaValue == 1)
+        #expect(try shown().minY == 0)
+        springs.advance(3)
+        #expect(try shown() == host.bounds)
+
+        panel.size.liveMaxHeight = 700
+        panel.size.height = 200
+        #expect(try shown().height == 200)
+    }
+
     /// Popups that open in the same box still cross-fade, though no edge of the card moves.
     @Test(.enabled(if: !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "A Mac with Reduce Motion on never morphs"))
     func popupsInTheSameBoxStillCrossFade() async throws {

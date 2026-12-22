@@ -12,14 +12,14 @@ export const ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 const themeKeys = new Set(["tokens", "defaults", "popupDefaults", "groupDefaults", "roles", "workspaceDefaults", "bar", "groups", "profiles"]);
 // Keep this list aligned with ThemeLinkCandidate’s appearance-only bar properties.
 const barProperties = new Set([
-  "height", "margin", "inset", "spacing", "background", "style", "divider", "notchWidth", "notchSpacing", "fillNotch", "popupOffset", "glass",
-  "followsWallpaper", "textFollowsBackground",
+  "height", "margin", "marginHorizontal", "marginVertical", "inset", "spacing", "background", "style", "divider",
+  "notchWidth", "notchSpacing", "fillNotch", "popupOffset", "glass", "flow", "followsWallpaper", "textFollowsBackground",
 ]);
 // Keep these aligned with ThemeLinkCandidate’s barNumberRanges.
 const barNumberRanges = {
   "bar.height": [16, 100], "bar.inset": [0, 100], "bar.spacing": [0, 50],
-  "bar.margin": [0, 40], "bar.style.borderWidth": [0, 6], "bar.style.cornerRadius": [0, 40],
-  "bar.style.fontSize": [6, 40],
+  "bar.margin": [0, 40], "bar.marginHorizontal": [0, 40], "bar.marginVertical": [0, 40],
+  "bar.style.borderWidth": [0, 6], "bar.style.cornerRadius": [0, 40], "bar.style.fontSize": [6, 40],
   "bar.style.paddingHorizontal": [0, 40], "bar.style.paddingVertical": [0, 40],
   "bar.style.opacity": [0, 1], "bar.popupOffset": [0, 40], "bar.glass.transparency": [0, 1],
   "bar.divider.width": [0, 6], "bar.divider.height": [0, 100], "bar.divider.cornerRadius": [0, 40], "bar.divider.opacity": [0, 1],

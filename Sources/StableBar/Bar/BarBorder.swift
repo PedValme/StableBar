@@ -5,28 +5,48 @@ struct BarSurface: ViewModifier {
     let store: BarStore
     let settings: BarSettings
     let kind: ScreenKind
+    /// Whether the window behind the bar draws its sheet, for tooltips and popups to grow out of.
     var drawsFlow = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.offscreenSnapshot) private var offscreen
+    @Environment(\.barPreview) private var preview
 
     func body(content: Content) -> some View {
         let style = store.barPresentation.barStyle(on: kind)
-        let fill = drawsFlow ? BackgroundFill.color(HexColor(0)) : style.background ?? settings.background
+        // An image has no Liquid Glass, so there the theme's gradient stands in for the sheet.
+        let sheet = settings.flows && !offscreen
+        let fill = style.background ?? settings.background
         content
             .modifier(FollowsBackground(fill: settings.glass.painted(fill, on: \.bar, reduceTransparency: reduceTransparency)))
             .clipShape(RoundedRectangle(cornerRadius: max(0, style.cornerRadius ?? 0)))
-            .modifier(GlassBackground(fill: fill, glass: settings.glass, surface: \.bar,
+            .modifier(GlassBackground(fill: sheet ? nil : fill, glass: sheet ? GlassSettings() : settings.glass, surface: \.bar,
                                       shape: RoundedRectangle(cornerRadius: max(0, style.cornerRadius ?? 0))))
             .background {
-                // A see-through strip shows the popups' surface, which the theme pairs with its text.
-                if reduceTransparency && !drawsFlow {
+                if sheet {
+                    if !drawsFlow { stillSheet }
+                } else if reduceTransparency {
                     let look = store.configuration!.look(on: kind)
+                    // A see-through strip shows the popups' surface, which the theme pairs with its text.
                     Color.clear.modifier(GlassBackground(fill: look.popupDefaults.popupStyle(over: look.defaults).background, glass: settings.glass,
                                                          surface: \.popups, shape: RoundedRectangle(cornerRadius: max(0, style.cornerRadius ?? 0))))
                 }
             }
-            .overlay { if !drawsFlow { BarBorder(style: style) } }
+            .overlay { if !sheet { BarBorder(style: style) } }
             .animation(reduceMotion ? nil : settings.animation.value, value: style)
+    }
+
+    /// Melt's sheet as its window draws it, for a bar that nothing grows out of: a preview, or the bar being edited.
+    private var stillSheet: some View {
+        let sides = settings.horizontalMargin > 0 ? FlowSurface.margin : 0
+        let top = settings.belowMenuBar || settings.offset + settings.verticalMargin > 0 ? FlowSurface.margin : 0
+        return GeometryReader { proxy in
+            FlowSurface(motion: .still, strip: proxy.size.height, presentation: store.barPresentation, screen: kind,
+                        room: EdgeInsets(top: top, leading: sides, bottom: preview ? FlowSurface.margin : 0, trailing: sides),
+                        animation: settings.animation.value)
+                .padding(EdgeInsets(top: -top, leading: -sides, bottom: 0, trailing: -sides))
+        }
+        .allowsHitTesting(false)
     }
 }
 

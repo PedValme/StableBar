@@ -3,7 +3,7 @@ import Observation
 
 let savedThemeBarProperties: Set<String> = [
     "height", "margin", "marginHorizontal", "marginVertical", "inset", "spacing", "background", "style", "divider", "notchWidth", "notchSpacing", "fillNotch",
-    "popupOffset", "glass", "followsWallpaper", "textFollowsBackground"
+    "popupOffset", "glass", "flow", "followsWallpaper", "textFollowsBackground"
 ]
 
 /// `theme` with the look of `main` merged in, as Save as Theme saves it, and the unset that takes that look out of `main`.

@@ -1,4 +1,5 @@
 import AppKit
+import Testing
 import XCTest
 @testable import StableBar
 
@@ -589,4 +590,30 @@ final class ThemeTrialTests: XCTestCase {
         encoder.outputFormatting = .sortedKeys
         return try encoder.encode(store.configurationStore.sessionEdits)
     }
+}
+
+/// Melt draws its strip and popups in a window of its own, which has to come and go with the theme on the bar rather than
+/// with the saved one, and with a copy of it.
+@Test @MainActor func meltsSheetFollowsTheThemeOnEachScreen() async throws {
+    let fixture = try ThemeGalleryFixture(#"{"theme":{"id":"clear"},"screens":{"vertical":{"theme":{"id":"melt"}}},"widgets":[]}"#)
+    defer { fixture.close() }
+    let store = BarStore(configurationURL: fixture.url, themesDirectory: fixture.themes)
+    defer { store.stop() }
+    store.configurationStore.reloadConfiguration()
+    let flows = { ScreenKind.allCases.map { store.configuration!.look(on: $0).bar.flows } }
+    #expect(flows() == [false, false, true])
+
+    let choices = ThemeTrial(store: store).choices
+    for id in ["melt", "melt-edge", "glass"] {
+        try store.configurationStore.tryTheme(try #require(choices.first { $0.key == id }))
+        #expect(flows() == Array(repeating: id != "glass", count: 3), "Trying \(id)")
+    }
+    store.configurationStore.endThemeTrial()
+    #expect(flows() == [false, false, true])
+
+    let gallery = ThemeGallery(store: store)
+    await gallery.refresh()
+    await gallery.save(try #require(choices.first { $0.key == "melt" }), as: "My Melt")
+    #expect(gallery.selectedKey == "my-melt/1.0.0")
+    #expect(flows() == [true, true, true])
 }

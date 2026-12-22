@@ -333,6 +333,7 @@ class BarPanel: NSPanel, Observable {
     override func close() {
         hover = nil
         setDecorations(nil)
+        flow?.close()
         super.close()
     }
 
@@ -646,10 +647,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             let host = panel.contentView as! NSHostingView<BarView>
             host.sizingOptions = []
-            let ownTheme = try? store.effectiveDocument["screens"]?.decoded([String: [String: ConfigurationValue]].self)[ScreenKind(display).rawValue]?["theme"]?
-                .decoded(WidgetPackageSelection.self)
-            let theme = ownTheme.map { $0.enabled ? $0.key : "built-in" } ?? store.configurationStore.selectedThemeKey
-            let flows = (theme == "melt" || theme == "melt-edge") && bar.position == .top && !store.barEditing.isActive
+            // The windows that open from the bar take its appearance.
+            panel.appearance = bar.flow ? NSAppearance(named: .darkAqua) : nil
+            let flows = bar.flows && !store.barEditing.isActive
             host.rootView = BarView(store: store, display: display, nativeDecorations: true, drawsFlow: flows)
             let geometry = config.barGeometry(for: display)
             let wasEditing = panel.isEditingBar
@@ -676,16 +676,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 panel.hover = nil
                 frame = bar.frame(height: geometry.inputHeight, on: screen.frame, menuBar: screen.menuBarHeight)
             }
-            if wasEditing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = bar.animation.duration
-                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                    panel.animator().setFrame(frame, display: true)
-                }
-            } else {
-                panel.setFrame(frame, display: true)
+            // Always through the animator: a frame set directly loses to a glide still under way.
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = wasEditing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? bar.animation.duration : 0
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                panel.animator().setFrame(frame, display: true)
             }
             let fadesIn = returning.contains(id) && panel.hover == nil
+            // Melt's sheet comes with the bar, or fades in as another theme's strip fades out. The edit bar draws one of its own.
+            let sheetFadesIn = flows && (fadesIn || panel.isVisible && panel.flow == nil && panel.hover == nil && !wasEditing)
             if fadesIn { panel.alphaValue = 0 }
             panel.orderFrontRegardless()
             if flows {
@@ -693,18 +692,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     panel.flow = FlowTooltip()
                     if panel.hover != nil { panel.flow!.window.alphaValue = panel.alphaValue }
                 }
-                panel.flow!.place(behind: panel, presentation: store.barPresentation, inset: bar.inset)
+                if sheetFadesIn { panel.flow!.window.alphaValue = 0 }
+                panel.flow!.place(behind: panel, store: store, settings: bar)
             } else if let flow = panel.flow {
                 if store.popup.bar === panel { store.popup.close() }
                 if WorkspacePreviews.shown?.bar === panel { WorkspacePreviews.shown!.removed() }
-                panel.removeChildWindow(flow.window)
-                flow.close()
                 panel.flow = nil
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = panel.isEditingBar ? 0 : bar.animation.duration
+                    flow.window.animator().alphaValue = 0
+                } completionHandler: {
+                    Task { @MainActor in
+                        panel.removeChildWindow(flow.window)
+                        flow.close()
+                    }
+                }
             }
-            if fadesIn {
+            if fadesIn || sheetFadesIn {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = bar.animation.duration
-                    panel.animator().alphaValue = 1
+                    if fadesIn { panel.animator().alphaValue = 1 }
+                    if sheetFadesIn { panel.flow!.window.animator().alphaValue = 1 }
                 }
             }
             if keyboard.focusesWidgets {

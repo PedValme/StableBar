@@ -15,7 +15,9 @@ struct DropZoneLook: Equatable {
     static func resolve(store: BarStore, kind: ScreenKind, menuBar: ColorScheme?) -> DropZoneLook? {
         guard let configuration = store.configuration else { return nil }
         let look = configuration.look(on: kind)
-        return DropZoneLook(barFill: store.barPresentation.barStyle(on: kind).background ?? look.bar.background, glass: look.bar.glass,
+        // Melt's sheet isn't a fill the zone could continue, so the zone draws under it as under a see-through bar.
+        let fill = look.bar.flows ? nil : store.barPresentation.barStyle(on: kind).background ?? look.bar.background
+        return DropZoneLook(barFill: fill, glass: look.bar.glass,
                             popup: look.popupDefaults.popupStyle(over: look.defaults), colorScheme: look.bar.ownColorScheme(menuBar: menuBar))
     }
 

@@ -109,6 +109,8 @@ struct BarView: View {
         .transformEnvironment(\.barPreview) { if preview { $0 = true } }
         .focusEffectDisabled(!store.barEditing.isActive)
         .frame(maxHeight: .infinity, alignment: store.configuration?.bar(on: ScreenKind(display)).position == .bottom ? .bottom : .top)
+        // A bar without a fill still opens its menu between its widgets.
+        .contentShape(Rectangle())
         .allowsHitTesting(!preview)
         .accessibilityHidden(preview)
         .onDisappear { if !preview { store.widgetScripts.setVisibleWidgets(ids: [], displayID: display.id) } }

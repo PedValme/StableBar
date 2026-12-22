@@ -330,6 +330,13 @@ final class Spring {
         onUpdate?()
     }
 
+    /// Moves the value along with its target, so a spring under way goes on as it was.
+    func shift(by offset: Double) {
+        value += offset
+        target += offset
+        onUpdate?()
+    }
+
     func kick(_ velocity: Double) {
         guard velocity.isFinite, !clock.drawsStills else { return }
         self.velocity += velocity

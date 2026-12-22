@@ -109,6 +109,9 @@ struct SetupDemoTimeline {
     /// The opacity of the bar's own widgets as they clear, before the last light shows them again.
     var ownShown: Double { time < 0.3 ? 1 - Self.easeOut.value(at: progress(time, 0, 0.25)) : 1 }
     var ownWipe: Double { time < 0.3 ? 1 : wipe(Self.own) }
+    /// How far the light that clears what the demo built has come: the first theme's, or the person's own bar's when
+    /// there are no `looks` to try on.
+    func clearing(trying looks: Int) -> Double { wipe(looks == 0 ? Self.own : Self.looks[0]) }
     /// How wide the line under the bar has grown, and how bright it is.
     var line: Double { Self.easeOut.value(at: progress(time, 13.75, 0.45)) }
     var glow: Double { progress(time, 13.75, 0.1) * (1 - progress(time, 13.9, 0.3)) }

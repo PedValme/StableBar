@@ -48,6 +48,8 @@ private struct PinnedPopup {
     let source: CGFloat
     let morphPopups: Bool
     let onClose: (command: String, widget: WidgetConfiguration)?
+    /// The card's frame, without the window's margin for a shadow, which a popup from Melt's sheet lacks.
+    var frame: NSRect { panel.frame.insetBy(dx: shown.inset, dy: shown.inset) }
 }
 
 /// A morph on its way: the card's window, the window behind it that draws the card's shadow, the popups it travels
@@ -579,7 +581,7 @@ final class WidgetPopup {
         panel.level = .floating
         panel.collectionBehavior = .bar(showOnFullScreen: bar.showOnFullScreen)
         panel.screenKind = ScreenKind(BarDisplay(screen: screen))
-        panel.appearance = store.configuration?.bar(on: ScreenKind(BarDisplay(screen: screen))).appearance
+        panel.appearance = window.appearance ?? store.configuration?.bar(on: ScreenKind(BarDisplay(screen: screen))).appearance
             .flatMap { NSAppearance(named: $0 == .dark ? .darkAqua : .aqua) }
         panel.contentView = PopupRevealView(content: host, size: panel.frame.size)
         if flow != nil {
@@ -872,8 +874,9 @@ final class WidgetPopup {
         panel.onEscape = { [weak self] in self?.closePinned(id) }
         if let shadowWindow { panel.addChildWindow(shadowWindow, ordered: .below) }
         if !dragging, let spot = spots[id] {
-            let size = panel.frame.size
-            move(panel, to: NSRect(x: spot.frame.minX, y: spot.frame.maxY - size.height, width: size.width, height: size.height), with: animation!)
+            let size = panel.frame.size, inset = shown!.inset
+            move(panel, to: NSRect(x: spot.frame.minX - inset, y: spot.frame.maxY + inset - size.height, width: size.width, height: size.height),
+                 with: animation!)
         }
         self.panel = nil
         shadowWindow = nil
@@ -889,7 +892,7 @@ final class WidgetPopup {
         let popup = pinnedPopups.removeValue(forKey: id)!
         popup.panel.onEscape = nil
         let wasAside = asidePins.remove(id) != nil
-        spots[id] = (popup.panel.frame, false)
+        spots[id] = (popup.frame, false)
         close()
         // The widget can leave the bar, with a configuration change or its display, while its popup is pinned.
         guard let anchor = popup.anchor, let store = popup.store else {
@@ -930,7 +933,7 @@ final class WidgetPopup {
         popup.panel.onEscape = nil
         asidePins.remove(id)
         pins.ids.remove(id)
-        spots[id] = (popup.panel.frame, true)
+        spots[id] = (popup.frame, true)
         pins.resized.remove(id)
         if let onClose = popup.onClose { popup.store?.widgetScripts.runAction(onClose.command, widget: onClose.widget, event: ScriptEvent(sender: "popup.closed")) }
         popup.store?.widgetScripts.updateSuspension()

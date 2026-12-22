@@ -833,9 +833,13 @@ struct BarSettings: Decodable, Sendable {
     var followsWallpaper = false
     var textFollowsBackground = false
     var glass = GlassSettings()
+    /// Whether the bar is a sheet of Liquid Glass, dark whatever the system's appearance, as in Melt and Melt Edge.
+    var flow = false
+    /// Whether tooltips and popups grow out of that sheet. It hangs from the screen's top edge only.
+    var flows: Bool { flow && position == .top }
 
     enum CodingKeys: String, CodingKey, CaseIterable {
-        case height, displayScale, position, offset, belowMenuBar, margin, marginHorizontal, marginVertical, keepWindowsClear, keepNotificationsClear, menuBarRevealDelay, hideMenuBar, hidden, showOnFullScreen, revealOnHover, hoverDelay, inset, spacing, background, motion, popupTransition, morphPopups, sounds, popupOffset, inlineHoverControls, animationDuration, notchWidth, notchSpacing, fillNotch, style, divider, appearance, followsWallpaper, textFollowsBackground, glass
+        case height, displayScale, position, offset, belowMenuBar, margin, marginHorizontal, marginVertical, keepWindowsClear, keepNotificationsClear, menuBarRevealDelay, hideMenuBar, hidden, showOnFullScreen, revealOnHover, hoverDelay, inset, spacing, background, motion, popupTransition, morphPopups, sounds, popupOffset, inlineHoverControls, animationDuration, notchWidth, notchSpacing, fillNotch, style, divider, appearance, followsWallpaper, textFollowsBackground, glass, flow
     }
 
     init() {}
@@ -886,6 +890,7 @@ struct BarSettings: Decodable, Sendable {
         followsWallpaper = try values.decodeIfPresent(Bool.self, forKey: .followsWallpaper) ?? followsWallpaper
         textFollowsBackground = try values.decodeIfPresent(Bool.self, forKey: .textFollowsBackground) ?? textFollowsBackground
         glass = try values.decodeIfPresent(GlassSettings.self, forKey: .glass) ?? glass
+        flow = try values.decodeIfPresent(Bool.self, forKey: .flow) ?? flow
     }
 
     /// `appearance`'s scheme, else with `followsWallpaper` the one macOS last gave the display's menu bar, else the system's.
@@ -956,7 +961,7 @@ struct BarSettings: Decodable, Sendable {
 
 struct ScreenConfiguration: Decodable, Sendable {
     static let barKeys: Set<String> = ["height", "position", "offset", "belowMenuBar", "showOnFullScreen", "margin", "marginHorizontal", "marginVertical", "inset", "spacing", "background", "notchWidth", "notchSpacing", "fillNotch", "style",
-                                       "divider", "glass", "appearance", "followsWallpaper", "textFollowsBackground", "motion", "popupTransition", "morphPopups", "popupOffset"]
+                                       "divider", "glass", "flow", "appearance", "followsWallpaper", "textFollowsBackground", "motion", "popupTransition", "morphPopups", "popupOffset"]
     let bar: [String: ConfigurationValue]?
     let layout: [String: [String]]?
     let hasLook: Bool
