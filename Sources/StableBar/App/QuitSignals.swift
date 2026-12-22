@@ -6,12 +6,19 @@ import AppKit
 final class QuitSignals {
     private var sources: [DispatchSourceSignal] = []
 
-    /// Calls `quit` on the main queue for the first of `signals`. A second one ends the process at once, so a bar whose
-    /// main thread hangs can still be stopped without a force quit.
+    /// Calls `quit` on the main queue for the first of `signals`, once. After it, another SIGTERM or SIGINT ends the
+    /// process at once, so a bar whose main thread hangs can still be stopped without a force quit.
     init(_ signals: [Int32] = [SIGTERM, SIGINT, SIGHUP], quit: @escaping @MainActor (Int32) -> Void = QuitSignals.quit(for:)) {
         for signal in signals {
             let source = DispatchSource.makeSignalSource(signal: signal, queue: .main)
-            source.setEventHandler { MainActor.assumeIsolated { quit(signal) } }
+            source.setEventHandler { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !self.sources.isEmpty else { return }
+                    self.sources.forEach { $0.cancel() }
+                    self.sources = []
+                    quit(signal)
+                }
+            }
             source.resume()
             sources.append(source)
             // Runs as a signal handler on any thread, so it may only make async-signal-safe calls. Without `@Sendable` it
@@ -19,6 +26,10 @@ final class QuitSignals {
             Darwin.signal(signal) { @Sendable signal in
                 CrashRelaunch.quitting()
                 Darwin.signal(signal, SIG_DFL)
+                Darwin.signal(SIGTERM, SIG_DFL)
+                Darwin.signal(SIGINT, SIG_DFL)
+                // A closing Terminal window can send SIGHUP twice: from the shell and from the terminal itself.
+                Darwin.signal(SIGHUP, SIG_IGN)
             }
         }
     }
