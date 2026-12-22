@@ -128,12 +128,18 @@ struct SceneFile: Decodable {
     var windowsUnderBar: WorkspaceSource?
     /// The window managers Settings General finds; every one when nil, whatever the Mac that draws has.
     var workspaceManagers: [WorkspaceSource]?
+    /// The files of a sample iCloud Drive folder that the configuration folder syncs with, for Settings General: Sync
+    /// with iCloud shows on, with a warning for the conflict copies of the bar's files among them.
+    var iCloudFiles: [String]?
     /// The screen Share My Bar draws the bar on.
     var shareScreen = BarShareScreen.this
     /// The shape of the image Share My Bar draws.
     var sharePreset = BarSharePreset.bar
     /// The macOS version for feature availability in setup and Settings, pinned independently of the render host.
     var macOSMajorVersion = 26
+    var macOSMinorVersion = 0
+    /// The step the Accessibility guide shows, from macOS 27.3.
+    var guideStep = GuideStep.add
     var appearances: [Appearance] = Appearance.allCases
     /// The Accessibility display settings a bar or popup scene draws with, all off by default, whatever the Mac that draws has.
     var accessibilityDisplay: [AccessibilityDisplay] = []
@@ -145,8 +151,24 @@ struct SceneFile: Decodable {
 
     enum CodingKeys: String, CodingKey, CaseIterable {
         case configuration, packages, packageOrigins, outputs, history, workspaces, windows, yabaiSpaces, yabaiWindows, yabaiApps, focusedWindow, dockBadges, workspacePreview, desktopShortcuts, activeApp, appMenus, menu, menuBarItems, mixer, dock, quickToggles, agents, palette, notes, dropZone, draw, widget, group, view, section, tab, package, uninstall,
-             themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, shareScreen, sharePreset, macOSMajorVersion, appearances,
+             themeLink, barLink, untickedWidgets, xray, starRequest, setup, applicationMove, windowsUnderBar, workspaceManagers, iCloudFiles, shareScreen, sharePreset, macOSMajorVersion, macOSMinorVersion, guideStep, appearances,
              accessibilityDisplay, wallpaper, width, height
+    }
+
+    var macOSVersion: MacOSVersion { MacOSVersion(major: macOSMajorVersion, minor: macOSMinorVersion) }
+
+    enum GuideStep: String, Decodable, CaseIterable {
+        case add, override, review, confirm, limited
+
+        var mode: AccessibilityGuideState.Mode {
+            switch self {
+            case .add: .step(.add)
+            case .override: .step(.override)
+            case .review: .step(.review)
+            case .confirm: .step(.confirm)
+            case .limited: .limited
+            }
+        }
     }
 
     /// A step of setup's tour, the choices made before it, and what setup reads from the Mac, pinned so a drawing
@@ -552,6 +574,14 @@ struct SceneFile: Decodable {
                     debugDescription: "workspaceManagers lists window managers; macOS Spaces is always listed.")
             }
         }
+        iCloudFiles = try values.decodeIfPresent([String].self, forKey: .iCloudFiles)
+        if iCloudFiles != nil, draw != .settings || section != .general || widget != nil {
+            throw DecodingError.dataCorruptedError(forKey: .iCloudFiles, in: values, debugDescription: "iCloudFiles draws Settings General.")
+        }
+        if iCloudFiles?.contains(where: { $0.hasPrefix("/") || $0.split(separator: "/").contains("..") }) == true {
+            throw DecodingError.dataCorruptedError(forKey: .iCloudFiles, in: values,
+                debugDescription: "iCloudFiles are paths inside the sample iCloud Drive folder.")
+        }
         shareScreen = try values.decodeIfPresent(BarShareScreen.self, forKey: .shareScreen) ?? .this
         if values.contains(.shareScreen), !Draw.shares.contains(draw) {
             throw DecodingError.dataCorruptedError(forKey: .shareScreen, in: values, debugDescription: "shareScreen draws share, shareLink, sharePost or shareDock.")
@@ -564,6 +594,15 @@ struct SceneFile: Decodable {
         if macOSMajorVersion < 14 {
             throw DecodingError.dataCorruptedError(forKey: .macOSMajorVersion, in: values,
                                                    debugDescription: "A macOS major version is 14 or later.")
+        }
+        macOSMinorVersion = try values.decodeIfPresent(Int.self, forKey: .macOSMinorVersion) ?? 0
+        if macOSMinorVersion < 0 {
+            throw DecodingError.dataCorruptedError(forKey: .macOSMinorVersion, in: values, debugDescription: "A macOS minor version is 0 or later.")
+        }
+        guideStep = try values.decodeIfPresent(GuideStep.self, forKey: .guideStep) ?? .add
+        if values.contains(.guideStep), draw != .accessibilityGuide || !macOSVersion.addsAppsFromMenu {
+            throw DecodingError.dataCorruptedError(forKey: .guideStep, in: values,
+                                                   debugDescription: "guideStep draws accessibilityGuide on macOS 27.3 or later.")
         }
         appearances = try values.decodeIfPresent([Appearance].self, forKey: .appearances) ?? Appearance.allCases
         if appearances.isEmpty || Set(appearances).count != appearances.count {

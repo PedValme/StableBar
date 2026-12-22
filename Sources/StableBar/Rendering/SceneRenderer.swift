@@ -361,7 +361,7 @@ enum SceneRenderer {
         guard let configuration = store.configuration else { throw CommandFailure(message: "The scene has no configuration.") }
         let dark = appearance == .dark
         let width = CGFloat(scene.width ?? 1100)
-        let macOSVersion = MacOSVersion(major: scene.macOSMajorVersion)
+        let macOSVersion = scene.macOSVersion
         switch scene.draw {
         case .bar:
             let approach = scene.dropZone?.approach
@@ -469,6 +469,9 @@ enum SceneRenderer {
                 (scene.tab ?? .content) == .content && !store.builtInWidgetIDs.contains(id) ? store.widgetPackageIDs[id] : nil
             }
             let move = settingsApplicationMove(for: scene)
+            let iCloud = FileManager.default.temporaryDirectory.appending(path: "stablebar-icloud-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: iCloud) }
+            let iCloudSample = try scene.iCloudFiles.map { try sampleICloudSync(holding: $0, in: iCloud, store: store) }
             store.barEditing.setupIsOpen = scene.applicationMove == .setupOpen
             let settings = SettingsView(store: store, editor: editor, applicationMove: move)
                 .environment(\.macOSVersion, macOSVersion).background(Color(nsColor: .windowBackgroundColor))
@@ -477,6 +480,7 @@ enum SceneRenderer {
                 .environment(\.calendarsSample, calendarsSample)
                 .environment(\.sceneWallpaper, wallpaper)
                 .environment(\.workspaceManagersSample, Set(scene.workspaceManagers ?? WorkspaceSource.windowManagers))
+                .environment(\.iCloudSyncSample, iCloudSample)
             try await OffscreenSnapshot.write(drawn(settings, with: []),
                                               size: NSSize(width: CGFloat(scene.width ?? 1080), height: CGFloat(scene.height ?? 760)),
                                               dark: dark, ready: {
@@ -501,6 +505,11 @@ enum SceneRenderer {
             guard !candidate.reviews.isEmpty else { throw CommandFailure(message: "barLink: No package the link needs asks for a review.") }
             try await OffscreenSnapshot.write(BarLinkReview(candidate: candidate, store: store).background(Color(nsColor: .windowBackgroundColor)),
                                               size: NSSize(width: 540, height: CGFloat(scene.height ?? 540)), dark: dark, to: url)
+        case .accessibilityGuide where macOSVersion.addsAppsFromMenu:
+            let cardWidth = min(max(CGFloat(scene.width ?? 360) - 48, AccessibilityGuideState.narrowestCard), AccessibilityGuideState.cardWidth)
+            try await OffscreenSnapshot.write(AccessibilityStepsView(mode: scene.guideStep.mode, width: cardWidth) {}
+                .padding(8).background(Color(nsColor: .windowBackgroundColor)),
+                                              size: NSSize(width: CGFloat(scene.width ?? 360), height: CGFloat(scene.height ?? 420)), dark: dark, to: url)
         case .accessibilityGuide:
             try await OffscreenSnapshot.write(AccessibilityGuideView {}
                 .padding(24).background(Color(nsColor: .windowBackgroundColor)),
@@ -822,9 +831,10 @@ enum SceneRenderer {
         for id in [sample.hover, sample.processing].compactMap(\.self) where !configuration.targets.contains(where: { $0.id == id }) {
             throw CommandFailure(message: "dropZone: The configuration's drop zone has no target \(id).")
         }
-        let (zone, shelf) = (DropZone.shared, DropShelfStore.shared)
-        defer { (DropZone.shared, DropShelfStore.shared) = (zone, shelf) }
+        let (zone, shelf, runner) = (DropZone.shared, DropShelfStore.shared, DropShelfActionRunner.shared)
+        defer { (DropZone.shared, DropShelfStore.shared, DropShelfActionRunner.shared) = (zone, shelf, runner) }
         // Filled before the zone exists, so its watch on the shelf never shows the tab's panel.
+        DropShelfActionRunner.shared = DropShelfActionRunner()
         DropShelfStore.shared = DropShelfStore()
         // The shelf puts the last item it's given on top.
         DropShelfStore.shared.add(sample.items.reversed().map { item in
@@ -893,6 +903,26 @@ enum SceneRenderer {
                           live: BugReport.Live(access: ["Accessibility allowed", "Calendars allowed"], workspaces: "",
                                                profiles: [], problems: [])),
         account: "octocat", agents: [.claude])
+
+    /// A folder linked to a sample iCloud Drive holding `names`, with the bar's files moved into that folder, so Settings
+    /// shows sync on and the conflict copies among `names`.
+    private static func sampleICloudSync(holding names: [String], in directory: URL,
+                                         store: BarStore) throws -> (sync: ICloudSync, files: Set<URL>) {
+        let sync = ICloudSync(folder: directory.appending(path: "stablebar"), drive: directory.appending(path: "iCloud Drive"))
+        try FileManager.default.createDirectory(at: sync.synced, withIntermediateDirectories: true)
+        for name in names {
+            let file = sync.synced.appending(path: name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: file)
+        }
+        try FileManager.default.createSymbolicLink(at: sync.folder, withDestinationURL: sync.synced)
+        let root = store.configurationStore.configurationURL.deletingLastPathComponent().standardizedFileURL.path + "/"
+        let files = store.configurationStore.files.compactMap { url -> URL? in
+            let path = url.standardizedFileURL.path
+            return path.hasPrefix(root) ? sync.folder.appending(path: String(path.dropFirst(root.count))) : nil
+        }
+        return (sync, Set(files))
+    }
 
     /// The Calendars control's sample Mac: an iCloud account, and a Google account whose main calendar takes its address.
     private static let calendarsSample = ["iCloud": ["Family", "Home", "Work"], "jane@example.com": ["Holidays", "jane@example.com"]]
