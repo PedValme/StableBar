@@ -7,6 +7,7 @@
   "required": ["configuration", "draw"],
   "if": { "required": ["dropZone"], "properties": { "dropZone": { "required": ["approach"] } } },
   "then": { "properties": { "draw": { "const": "bar" } }, "not": { "required": ["widget"] } },
+  "dependencies": { "moving": { "properties": { "draw": { "const": "bar" } } } },
   "properties": {
     "$schema": { "type": "string" },
     "configuration": {
@@ -100,6 +101,16 @@
             "torn": {"type": "boolean"}
           }
         }
+      }
+    },
+    "moving": {
+      "description": "With `bar`: a widget being moved on the bar with ⌘ held, and the position it's held over, whose end it would land at. The image that follows the pointer isn't drawn.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["widget", "to"],
+      "properties": {
+        "widget": { "type": "string", "description": "The widget's ID." },
+        "to": { "enum": ["left", "notchLeft", "center", "notchRight", "right"] }
       }
     },
     "mixer": {
