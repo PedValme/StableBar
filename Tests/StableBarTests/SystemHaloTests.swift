@@ -86,6 +86,15 @@ import Testing
     #expect(output.fields?["disk"] == String(Int((disk * 100).rounded())))
 }
 
+@Test func nativeSystemMetricsKeepGPUHistoryWhenMacOSReportsGPU() async throws {
+    let metrics = NativeMetrics()
+    let provider = try ConfigurationValue.object(["type": .string("system")]).decoded(ProviderConfiguration.self)
+    let first = try await BlockingWork.run { try metrics.system(provider) }
+    let second = try await BlockingWork.run { try metrics.system(provider) }
+    let readings = [first, second].compactMap { $0.values?["gpu"] }
+    #expect(second.series?["gpu"] == (second.values?["gpu"] == nil ? nil : readings))
+}
+
 @Test func systemHaloDisplayIsOfferedOnlyForSystemAndRoundTripsTexture() throws {
     #expect(WidgetMetricDisplay.choices(for: "cpu").contains(.halo))
     #expect(WidgetMetricDisplay.choices(for: "memory").contains(.halo))
